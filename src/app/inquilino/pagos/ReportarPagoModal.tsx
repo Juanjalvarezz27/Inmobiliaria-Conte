@@ -448,7 +448,7 @@ export function ReportarPagoModal({
                         Cálculo en Bolívares ({esTasaEur ? "Tasa Euro BCV" : "Tasa Dólar BCV"})
                       </span>
                       <span className="text-[10px] text-emerald-700 font-medium">
-                        {esTasaEur ? "1 EUR (BCV)" : "1 USD (BCV)"} = Bs. {tasaBcvValor ? tasaBcvValor.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : "—"}
+                        {esTasaEur ? "1 EUR (BCV)" : "1 USD (BCV)"} = Bs. {tasaBcvValor ? tasaBcvValor.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}
                       </span>
                     </div>
                   </div>

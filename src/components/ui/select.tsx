@@ -36,6 +36,7 @@ export interface SelectProps {
   pageSize?: number;
   dropdownWidth?: string;
   align?: "left" | "right";
+  compact?: boolean;
 }
 
 // Normaliza texto para búsqueda insensible a mayúsculas, minúsculas y acentos
@@ -106,6 +107,7 @@ export function Select({
   pageSize = 10,
   dropdownWidth,
   align = "left",
+  compact = false,
 }: SelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -375,7 +377,9 @@ export function Select({
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => handleSelect(opt.value)}
-                    className={`w-full text-left px-4 py-3 transition-colors cursor-pointer border-b border-slate-100/90 last:border-b-0 ${
+                    className={`w-full text-left ${
+                      compact ? "px-3.5 py-2" : "px-4 py-3"
+                    } transition-colors cursor-pointer border-b border-slate-100/90 last:border-b-0 ${
                       isSelected
                         ? "bg-emerald-50/70"
                         : "hover:bg-slate-50/90 text-slate-800"
@@ -400,7 +404,9 @@ export function Select({
                           {/* Título Principal */}
                           <div className="flex items-center gap-1.5">
                             <span
-                              className={`text-xs sm:text-sm font-extrabold ${
+                              className={`${
+                                compact ? "text-xs font-semibold" : "text-xs sm:text-sm font-extrabold"
+                              } ${
                                 isSelected ? "text-[#175E38]" : "text-slate-900"
                               }`}
                             >

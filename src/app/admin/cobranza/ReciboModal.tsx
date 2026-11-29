@@ -25,7 +25,8 @@ import { WhatsAppIcon } from "@/components/icons/whatsapp-icon";
 import { toast } from "sonner";
 import { MetodoPago } from "@prisma/client";
 import type { PagoItem } from "./types";
-import { construirReciboPdf } from "./generarReciboPdf";
+import { construirNombreArchivoRecibo, construirReciboPdf } from "./generarReciboPdf";
+import { enviarReciboPorCorreoAction } from "@/lib/actions/cobranza";
 
 interface ReciboModalProps {
   isOpen: boolean;
@@ -42,6 +43,7 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
   const [modoPdf, setModoPdf] = useState(false);
   const [generandoPdf, setGenerandoPdf] = useState(false);
   const [compartiendo, setCompartiendo] = useState(false);
+  const [enviandoCorreo, setEnviandoCorreo] = useState(false);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [modalCompartirAbierto, setModalCompartirAbierto] = useState(false);
@@ -108,19 +110,7 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
   ).toUpperCase();
 
   // Nombre del documento sanitizado para descargas y envíos: Nombre del Cliente - Nombre de la Propiedad
-  const nombreLimpioCliente = (
-    inquilino.apellido
-      ? `${inquilino.nombre} ${inquilino.apellido}`
-      : inquilino.nombre
-  )
-    .replace(/[/\\?%*:|"<>]/g, "")
-    .trim();
-
-  const nombreLimpiaPropiedad = propiedad.nombre
-    .replace(/[/\\?%*:|"<>]/g, "")
-    .trim();
-
-  const nombreArchivoPdf = `${nombreLimpioCliente} - ${nombreLimpiaPropiedad}`;
+  const nombreArchivoPdf = construirNombreArchivoRecibo(pago);
 
   const documentoInquilino = inquilino.documentoIdentidad || "No registrado";
   const numeroReciboPreliminar = `REC-${pago.periodoAno}${String(pago.periodoMes).padStart(2, "0")}-${contrato.codigo}`;
@@ -196,9 +186,23 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
     ? `https://wa.me/${telLimpio}?text=${encodeURIComponent(mensajeCompartir)}`
     : `https://wa.me/?text=${encodeURIComponent(mensajeCompartir)}`;
 
-  const urlCorreo = `mailto:${inquilino.email || ""}?subject=${encodeURIComponent(
-    `Nota de Entrega Oficial ${numeroReciboPreliminar} - Inmobiliaria Conté C.A.`
-  )}&body=${encodeURIComponent(mensajeCompartir)}`;
+  const handleEnviarCorreo = async () => {
+    if (enviandoCorreo) return;
+    setEnviandoCorreo(true);
+    try {
+      const res = await enviarReciboPorCorreoAction(pago.id);
+      if (res.success) {
+        toast.success(res.message || "Nota de Entrega PDF enviada al correo del inquilino.");
+        setModalCompartirAbierto(false);
+      } else {
+        toast.error(res.error || "No se pudo enviar la Nota de Entrega por correo.");
+      }
+    } catch {
+      toast.error("Error de conexión al intentar enviar el correo.");
+    } finally {
+      setEnviandoCorreo(false);
+    }
+  };
 
   const handleCompartir = async () => {
     try {
@@ -740,13 +744,13 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
                 )}
               </div>
 
-              {/* Botones de Acción: Compartir & Previsualizar PDF */}
+              {/* Botones de Acción: Compartir, Enviar por Correo & Previsualizar PDF */}
               <div className="pt-3 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-center gap-2.5 print:hidden">
                 <button
                   type="button"
                   onClick={handleCompartir}
                   disabled={compartiendo}
-                  className="w-full sm:w-auto sm:min-w-[160px] px-3 sm:px-4 h-11 rounded-xl text-xs sm:text-sm font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 disabled:opacity-60"
+                  className="w-full sm:w-auto sm:min-w-[140px] px-3 sm:px-4 h-11 rounded-xl text-xs sm:text-sm font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 disabled:opacity-60"
                   title="Compartir documento por WhatsApp, Correo u otras aplicaciones"
                 >
                   {compartiendo ? (
@@ -755,6 +759,23 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
                     <Share2 className="w-4 h-4 text-slate-600 shrink-0" />
                   )}
                   <span className="truncate">Compartir</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleEnviarCorreo}
+                  disabled={enviandoCorreo || pago.montoPagado <= 0}
+                  className="w-full sm:w-auto sm:min-w-[165px] px-3 sm:px-4 h-11 rounded-xl text-xs sm:text-sm font-bold text-blue-700 bg-blue-50/70 border border-blue-200 hover:bg-blue-100/80 shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 disabled:opacity-60"
+                  title="Enviar Nota de Entrega PDF directamente al correo del inquilino"
+                >
+                  {enviandoCorreo ? (
+                    <Loader2 className="w-4 h-4 text-blue-600 animate-spin shrink-0" />
+                  ) : (
+                    <Mail className="w-4 h-4 text-blue-600 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {enviandoCorreo ? "Enviando..." : "Enviar por Correo"}
+                  </span>
                 </button>
 
                 <button
@@ -825,28 +846,34 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
               </span>
             </a>
 
-            {/* Opción Correo Electrónico */}
-            <a
-              href={urlCorreo}
-              className="group flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-100 hover:border-slate-300 transition-all text-slate-800"
+            {/* Opción Correo Electrónico Directo (con PDF Adjunto) */}
+            <button
+              type="button"
+              onClick={handleEnviarCorreo}
+              disabled={enviandoCorreo || pago.montoPagado <= 0}
+              className="w-full group flex items-center justify-between p-3 rounded-xl border border-blue-200/80 bg-blue-50/40 hover:bg-blue-50 hover:border-blue-300 transition-all text-slate-800 cursor-pointer disabled:opacity-60"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 flex items-center justify-center shrink-0">
-                  <Mail className="w-5 h-5 text-blue-600" />
+                  {enviandoCorreo ? (
+                    <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+                  ) : (
+                    <Mail className="w-5 h-5 text-blue-600" />
+                  )}
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 text-left">
                   <span className="text-xs font-bold text-slate-900 block font-heading">
-                    Enviar por Correo Electrónico
+                    {enviandoCorreo ? "Enviando Nota de Entrega PDF..." : "Enviar PDF por Correo"}
                   </span>
                   <span className="text-[11px] text-slate-500 block truncate">
-                    {inquilino.email ? inquilino.email : "Redactar en cliente de correo"}
+                    {inquilino.email ? `Adjunta el PDF a ${inquilino.email}` : "Enviar al correo del usuario inquilino"}
                   </span>
                 </div>
               </div>
-              <span className="px-2.5 py-1 text-[11px] font-bold text-slate-700 bg-white rounded-lg border border-slate-200 shadow-2xs shrink-0 group-hover:bg-[#1C2539] group-hover:text-white transition-colors">
-                Redactar
+              <span className="px-2.5 py-1 text-[11px] font-bold text-blue-700 bg-white rounded-lg border border-blue-200 shadow-2xs shrink-0 group-hover:bg-[#1C2539] group-hover:text-white transition-colors">
+                {enviandoCorreo ? "Enviando" : "Enviar"}
               </span>
-            </a>
+            </button>
 
             {/* Opción Copiar Detalles */}
             <button

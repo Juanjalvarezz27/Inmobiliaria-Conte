@@ -87,7 +87,7 @@ function PagoFormContent({
 
   // Estados para tasa BCV oficial y edicion manual
   const [tasaBcv, setTasaBcv] = useState<string>(
-    pago.tasaBcv ? pago.tasaBcv.toString() : "914.0218"
+    pago.tasaBcv ? pago.tasaBcv.toFixed(2) : "914.02"
   );
   const [tasaDolarDia, setTasaDolarDia] = useState<number | null>(pago.tasaDolarBcvDia ?? null);
   const [cargandoTasa, setCargandoTasa] = useState(false);
@@ -102,7 +102,7 @@ function PagoFormContent({
       ? saldoRestante.toString()
       : pago.montoEsperado.toString();
 
-  const tasaInicialNum = pago.tasaBcv || 914.0218;
+  const tasaInicialNum = pago.tasaBcv ? Number(pago.tasaBcv.toFixed(2)) : 914.02;
   const montoInicialBs =
     pago.montoBs
       ? pago.montoBs.toString()
@@ -150,9 +150,10 @@ function PagoFormContent({
           const nuevaTasa =
             resolverTasaSegunReferencia(json.data, tasaRefContrato) || json.data.tasa;
           if (!editandoTasaManual || fechaParam) {
-            setTasaBcv(nuevaTasa.toString());
+            const tasaRedondeada = Number(nuevaTasa.toFixed(2));
+            setTasaBcv(tasaRedondeada.toFixed(2));
             if (monedaRef.current === MonedaTransaccion.VES && !pago.montoBs && montoUsd) {
-              setMontoBs((parseFloat(montoUsd) * nuevaTasa).toFixed(2));
+              setMontoBs((parseFloat(montoUsd) * tasaRedondeada).toFixed(2));
             }
           }
         }
@@ -593,8 +594,8 @@ function PagoFormContent({
                   <div className="relative">
                     <input
                       type="number"
-                      step="0.0001"
-                      min="0.0001"
+                      step="0.01"
+                      min="0.01"
                       value={tasaBcv}
                       onChange={(e) => setTasaBcv(e.target.value)}
                       placeholder={`Tasa en ${sufijoTasa}`}
@@ -614,7 +615,7 @@ function PagoFormContent({
                         {tasaNum > 0
                           ? `${tasaNum.toLocaleString("es-VE", {
                               minimumFractionDigits: 2,
-                              maximumFractionDigits: 4,
+                              maximumFractionDigits: 2,
                             })} ${sufijoTasa}`
                           : "Consultando..."}
                       </span>
@@ -705,8 +706,8 @@ function PagoFormContent({
                   <div className="relative">
                     <input
                       type="number"
-                      step="0.0001"
-                      min="0.0001"
+                      step="0.01"
+                      min="0.01"
                       value={tasaBcv}
                       onChange={(e) => setTasaBcv(e.target.value)}
                       placeholder="Tasa en Bs/USD"
@@ -725,7 +726,7 @@ function PagoFormContent({
                         {tasaNum > 0
                           ? `${tasaNum.toLocaleString("es-VE", {
                               minimumFractionDigits: 2,
-                              maximumFractionDigits: 4,
+                              maximumFractionDigits: 2,
                             })} ${sufijoTasa}`
                           : "—"}
                       </span>

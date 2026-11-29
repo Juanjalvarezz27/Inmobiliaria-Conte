@@ -15,6 +15,7 @@ import { enviarNotificacionPagoConfirmadoInquilino } from "@/lib/email-templates
 import { enviarNotificacionPagoRechazadoInquilino } from "@/lib/email-templates/notificacion-pago-rechazado";
 import { enviarNotificacionAvisoMora } from "@/lib/email-templates/notificacion-aviso-mora";
 import { enviarNotificacionServiciosImpagos } from "@/lib/email-templates/notificacion-servicios-impagos";
+import { generarReciboPdfBuffer } from "@/lib/pdf/recibo-server";
 
 /**
  * Ejecuta tareas asíncronas no críticas (como envío de correos SMTP) en segundo plano
@@ -1128,7 +1129,19 @@ export async function registrarPago(input: RegistrarPagoInput) {
     const emailDestino = inquilino.email || inquilino.usuario?.email;
     if (emailDestino && emailDestino.includes("@")) {
       const saldoRestante = Math.max(0, pagoActualizado.montoEsperado - pagoActualizado.montoPagado);
+      const pagoSerializado = serializePagoItem(pagoActualizado);
+      const estaLiquidado = pagoActualizado.estado === EstadoPago.PAGADO || saldoRestante <= 0;
+
       ejecutarEnSegundoPlano(async () => {
+        let adjuntoPdf: { filename: string; content: Buffer } | null = null;
+        if (estaLiquidado) {
+          try {
+            adjuntoPdf = await generarReciboPdfBuffer(pagoSerializado);
+          } catch (pdfErr) {
+            console.error("No se pudo generar el PDF de Nota de Entrega para adjuntar:", pdfErr);
+          }
+        }
+
         await enviarNotificacionPagoConfirmadoInquilino({
           inquilinoNombre: `${inquilino.nombre} ${inquilino.apellido || ""}`.trim(),
           inquilinoEmail: emailDestino,
@@ -1144,6 +1157,7 @@ export async function registrarPago(input: RegistrarPagoInput) {
           metodoPago,
           referencia: referencia ? referencia.trim() : null,
           fechaPago: fechaPagoDate,
+          adjuntoPdf,
         });
       });
     }
@@ -1710,5 +1724,68 @@ export async function enviarAvisoMoraAction(pagoId: string) {
   } catch (error) {
     console.error("Error al enviar aviso de mora:", error);
     return { success: false, error: "Error al despachar el aviso de mora." };
+  }
+}
+
+/**
+ * Envía directamente al correo del inquilino la Nota de Entrega oficial en PDF adjunto
+ */
+export async function enviarReciboPorCorreoAction(pagoId: string) {
+  try {
+    const authCheck = await requireAdminSession();
+    if (!authCheck.ok) return { success: false, error: authCheck.error };
+
+    const pago = await prisma.pago.findUnique({
+      where: { id: pagoId },
+      select: PAGO_SELECT,
+    });
+
+    if (!pago) {
+      return { success: false, error: "Registro de cobro no encontrado." };
+    }
+
+    if (pago.montoPagado <= 0) {
+      return { success: false, error: "Este período aún no tiene pagos ni abonos acreditados." };
+    }
+
+    const inquilino = pago.contrato.inquilino;
+    const emailDestino = inquilino.email || inquilino.usuario?.email;
+    if (!emailDestino || !emailDestino.includes("@")) {
+      return { success: false, error: "El inquilino no tiene un correo electrónico válido registrado." };
+    }
+
+    const pagoSerializado = serializePagoItem(pago);
+    const adjuntoPdf = await generarReciboPdfBuffer(pagoSerializado);
+    const saldoRestante = Math.max(0, Number((pago.montoEsperado - pago.montoPagado).toFixed(2)));
+
+    const resEmail = await enviarNotificacionPagoConfirmadoInquilino({
+      inquilinoNombre: `${inquilino.nombre} ${inquilino.apellido || ""}`.trim(),
+      inquilinoEmail: emailDestino,
+      unidadCodigo: pago.contrato.unidad.codigo,
+      propiedadNombre: pago.contrato.unidad.propiedad.nombre,
+      periodoMes: pago.periodoMes,
+      periodoAno: pago.periodoAno,
+      montoAbonado: pago.montoPagado,
+      montoTotalEsperado: pago.montoEsperado,
+      montoTotalPagado: pago.montoPagado,
+      saldoRestante,
+      estadoPago: pago.estado,
+      metodoPago: pago.metodoPago ?? MetodoPago.EFECTIVO_USD,
+      referencia: pago.referencia,
+      fechaPago: pago.fechaPago ?? pago.updatedAt,
+      adjuntoPdf,
+    });
+
+    if (!resEmail.success) {
+      return { success: false, error: resEmail.error || "No se pudo enviar el recibo por correo." };
+    }
+
+    return {
+      success: true,
+      message: `Nota de Entrega PDF enviada exitosamente a ${emailDestino}.`,
+    };
+  } catch (error) {
+    console.error("Error al enviar Nota de Entrega por correo:", error);
+    return { success: false, error: "Error al despachar la Nota de Entrega por correo." };
   }
 }

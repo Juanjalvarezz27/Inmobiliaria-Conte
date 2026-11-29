@@ -7,12 +7,15 @@ import { NOMBRES_METODOS as METODO_LABELS } from "@/lib/constants/pagos";
 import { MESES as NOMBRES_MESES } from "@/lib/date-utils";
 
 
-// Caché en memoria para evitar descargas repetidas de fuentes y logotipo
+export type ReciboAssetLoader = (rutaPublica: string) => Promise<Uint8Array | null>;
+
+// Caché en memoria para evitar descargas repetidas de fuentes y logotipo en navegador
 const fuentesCache = new Map<string, Uint8Array>();
 let logoCache: Uint8Array | null = null;
 
 // Descarga o recupera de caché un archivo binario de fuente
-async function cargarFuente(ruta: string): Promise<Uint8Array | null> {
+async function cargarFuente(ruta: string, assetLoader?: ReciboAssetLoader): Promise<Uint8Array | null> {
+  if (assetLoader) return assetLoader(ruta);
   if (typeof window === "undefined") return null;
   if (fuentesCache.has(ruta)) return fuentesCache.get(ruta)!;
   try {
@@ -27,7 +30,8 @@ async function cargarFuente(ruta: string): Promise<Uint8Array | null> {
 }
 
 // Descarga o recupera de caché el logotipo corporativo
-async function obtenerLogo(): Promise<Uint8Array | null> {
+async function obtenerLogo(assetLoader?: ReciboAssetLoader): Promise<Uint8Array | null> {
+  if (assetLoader) return assetLoader("/Logo.png");
   if (typeof window === "undefined") return null;
   if (logoCache) return logoCache;
   try {
@@ -40,8 +44,25 @@ async function obtenerLogo(): Promise<Uint8Array | null> {
   }
 }
 
-// Genera una Nota de Entrega simple, elegante, sobria y formal
-export async function construirReciboPdf(pago: PagoItem): Promise<Blob> {
+// Construye el nombre estándar del archivo PDF: Cliente - Propiedad
+export function construirNombreArchivoRecibo(pago: PagoItem): string {
+  const { inquilino, unidad } = pago.contrato;
+  const nombreLimpioCliente = (
+    inquilino.apellido ? `${inquilino.nombre} ${inquilino.apellido}` : inquilino.nombre
+  )
+    .replace(/[/\\?%*:|"<>]/g, "")
+    .trim();
+  const nombreLimpiaPropiedad = unidad.propiedad.nombre
+    .replace(/[/\\?%*:|"<>]/g, "")
+    .trim();
+  return `${nombreLimpioCliente} - ${nombreLimpiaPropiedad}`;
+}
+
+// Genera los bytes del PDF de Nota de Entrega para reutilización en cliente y servidor
+export async function construirReciboPdfBytes(
+  pago: PagoItem,
+  assetLoader?: ReciboAssetLoader
+): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
 
@@ -51,9 +72,9 @@ export async function construirReciboPdf(pago: PagoItem): Promise<Blob> {
 
   // Fuentes Poppins con fallback a Helvetica
   const [bR, bS, bB] = await Promise.all([
-    cargarFuente("/fonts/Poppins-Regular.ttf"),
-    cargarFuente("/fonts/Poppins-SemiBold.ttf"),
-    cargarFuente("/fonts/Poppins-Bold.ttf"),
+    cargarFuente("/fonts/Poppins-Regular.ttf", assetLoader),
+    cargarFuente("/fonts/Poppins-SemiBold.ttf", assetLoader),
+    cargarFuente("/fonts/Poppins-Bold.ttf", assetLoader),
   ]);
 
   let fontRegular, fontSemiBold, fontBold;
@@ -113,20 +134,7 @@ export async function construirReciboPdf(pago: PagoItem): Promise<Blob> {
       : inquilino.nombre
   ).toUpperCase();
 
-  // Metadatos oficiales del documento PDF
-  const nombreLimpioCliente = (
-    inquilino.apellido
-      ? `${inquilino.nombre} ${inquilino.apellido}`
-      : inquilino.nombre
-  )
-    .replace(/[/\\?%*:|"<>]/g, "")
-    .trim();
-
-  const nombreLimpiaPropiedad = propiedad.nombre
-    .replace(/[/\\?%*:|"<>]/g, "")
-    .trim();
-
-  const nombreDoc = `${nombreLimpioCliente} - ${nombreLimpiaPropiedad}`;
+  const nombreDoc = construirNombreArchivoRecibo(pago);
   doc.setTitle(nombreDoc);
   doc.setAuthor("Inmobiliaria Conté C.A.");
   doc.setSubject(`Nota de Entrega - ${propiedad.nombre}`);
@@ -142,7 +150,7 @@ export async function construirReciboPdf(pago: PagoItem): Promise<Blob> {
   let y = height - 56;
 
   // 1. CABECERA LIMPIA (Logo + Datos de Empresa a la izquierda | NOTA DE ENTREGA a la derecha)
-  const logoBytes = await obtenerLogo();
+  const logoBytes = await obtenerLogo(assetLoader);
   if (logoBytes) {
     try {
       let logoImg;
@@ -386,6 +394,11 @@ export async function construirReciboPdf(pago: PagoItem): Promise<Blob> {
     color: textoClaro,
   });
 
-  const pdfBytes = await doc.save({ useObjectStreams: true });
+  return await doc.save({ useObjectStreams: true });
+}
+
+// Genera el Blob del PDF para previsualización y descarga en el navegador
+export async function construirReciboPdf(pago: PagoItem): Promise<Blob> {
+  const pdfBytes = await construirReciboPdfBytes(pago);
   return new Blob([pdfBytes as unknown as BlobPart], { type: "application/pdf" });
 }

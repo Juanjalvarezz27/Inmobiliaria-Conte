@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdminSession, assertAdminSession } from "@/lib/auth-guard";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import {
   TipoTransaccionFinanciera,
@@ -26,10 +27,12 @@ import type {
   MovimientosPeriodoResponse,
   CierreMesData,
   MovimientoCierreItem,
+  EmpleadoFinanzasOpcion,
 } from "@/app/admin/finanzas/types";
 import { CATEGORIA_CONFIG } from "@/app/admin/finanzas/constants";
 import { getPropiedadesOpciones } from "@/lib/actions/propiedades";
 import { getRangosMesVenezuela, getPartesFechaVenezuela } from "@/lib/date-utils";
+import { enviarNotificacionComprobanteEgreso } from "@/lib/email-templates/notificacion-comprobante-egreso";
 
 const transaccionSchema = z.object({
   tipo: z.nativeEnum(TipoTransaccionFinanciera),
@@ -47,9 +50,96 @@ const transaccionSchema = z.object({
   notas: z.string().optional().nullable(),
   propiedadId: z.string().optional().nullable(),
   unidadId: z.string().optional().nullable(),
+  enviarComprobanteCorreo: z.boolean().optional(),
+  emailComprobante: z.string().optional().nullable(),
 });
 
 export type TransaccionInput = z.infer<typeof transaccionSchema>;
+
+// Despacha en segundo plano el comprobante de pago al correo del beneficiario si fue solicitado
+function despacharComprobanteEgresoSiAplica(params: {
+  tipo: TipoTransaccionFinanciera;
+  enviarComprobanteCorreo?: boolean;
+  emailComprobante?: string | null;
+  beneficiario?: string | null;
+  concepto: string;
+  montoUsd: number;
+  monedaOriginal: MonedaTransaccion;
+  montoOriginal?: number | null;
+  tasaBcv?: number | null;
+  metodoPago: MetodoPago;
+  referencia?: string | null;
+  fecha: Date;
+  propiedadNombre?: string | null;
+}) {
+  if (
+    params.tipo !== TipoTransaccionFinanciera.EGRESO ||
+    !params.enviarComprobanteCorreo ||
+    !params.emailComprobante?.includes("@")
+  ) {
+    return;
+  }
+
+  const emailDestino = params.emailComprobante.trim();
+  const tarea = async () => {
+    await enviarNotificacionComprobanteEgreso({
+      beneficiarioNombre: params.beneficiario?.trim() || "Beneficiario",
+      beneficiarioEmail: emailDestino,
+      concepto: params.concepto.trim(),
+      montoUsd: params.montoUsd,
+      monedaOriginal: params.monedaOriginal,
+      montoOriginal: params.montoOriginal,
+      tasaBcv: params.tasaBcv,
+      metodoPago: params.metodoPago,
+      referencia: params.referencia?.trim() || null,
+      fecha: params.fecha,
+      propiedadNombre: params.propiedadNombre || null,
+    });
+  };
+
+  try {
+    after(async () => {
+      try {
+        await tarea();
+      } catch (err) {
+        console.error("Error al enviar comprobante de egreso en segundo plano:", err);
+      }
+    });
+  } catch {
+    void tarea().catch((err) => {
+      console.error("Error al enviar comprobante de egreso:", err);
+    });
+  }
+}
+
+// Lista empleados activos con correo electrónico disponible para autocompletar en Finanzas
+export async function getEmpleadosFinanzasOpciones(): Promise<EmpleadoFinanzasOpcion[]> {
+  await assertAdminSession();
+  const empleados = await prisma.empleado.findMany({
+    where: { activo: true },
+    orderBy: [{ nombre: "asc" }, { apellido: "asc" }],
+    select: {
+      id: true,
+      nombre: true,
+      apellido: true,
+      cargo: true,
+      cargoPersonalizado: true,
+      email: true,
+      usuario: {
+        select: { email: true },
+      },
+    },
+  });
+
+  return empleados
+    .map((e) => ({
+      id: e.id,
+      nombreCompleto: `${e.nombre} ${e.apellido || ""}`.trim(),
+      cargo: e.cargoPersonalizado || e.cargo,
+      email: (e.email || e.usuario?.email || "").trim(),
+    }))
+    .filter((e) => e.email.includes("@"));
+}
 
 // Resuelve el ingreso equivalente en USD real (Tasa $ BCV) y genera nota si se cobró a Tasa Euro BCV
 function resolverIngresoUsdFinanzas(p: {
@@ -448,6 +538,25 @@ export async function crearTransaccionFinanciera(data: TransaccionInput) {
         propiedadId: validated.propiedadId || null,
         unidadId: validated.unidadId || null,
       },
+      include: {
+        propiedad: { select: { nombre: true } },
+      },
+    });
+
+    despacharComprobanteEgresoSiAplica({
+      tipo: validated.tipo,
+      enviarComprobanteCorreo: validated.enviarComprobanteCorreo,
+      emailComprobante: validated.emailComprobante,
+      beneficiario: validated.beneficiario,
+      concepto: validated.concepto,
+      montoUsd: montoCalculado,
+      monedaOriginal: validated.monedaOriginal,
+      montoOriginal: montoOriginalVal,
+      tasaBcv: tasaBcvVal,
+      metodoPago: validated.metodoPago,
+      referencia: validated.referencia,
+      fecha: fechaObj,
+      propiedadNombre: nueva.propiedad?.nombre,
     });
 
     safeRevalidateFinanzas();
@@ -502,7 +611,7 @@ export async function actualizarTransaccionFinanciera(
       }
     }
 
-    await prisma.transaccionFinanciera.update({
+    const actualizada = await prisma.transaccionFinanciera.update({
       where: { id },
       data: {
         tipo: validated.tipo,
@@ -523,6 +632,25 @@ export async function actualizarTransaccionFinanciera(
         propiedadId: validated.propiedadId || null,
         unidadId: validated.unidadId || null,
       },
+      include: {
+        propiedad: { select: { nombre: true } },
+      },
+    });
+
+    despacharComprobanteEgresoSiAplica({
+      tipo: validated.tipo,
+      enviarComprobanteCorreo: validated.enviarComprobanteCorreo,
+      emailComprobante: validated.emailComprobante,
+      beneficiario: validated.beneficiario,
+      concepto: validated.concepto,
+      montoUsd: montoCalculado,
+      monedaOriginal: validated.monedaOriginal,
+      montoOriginal: montoOriginalVal,
+      tasaBcv: tasaBcvVal,
+      metodoPago: validated.metodoPago,
+      referencia: validated.referencia,
+      fecha: fechaObj,
+      propiedadNombre: actualizada.propiedad?.nombre,
     });
 
     safeRevalidateFinanzas();

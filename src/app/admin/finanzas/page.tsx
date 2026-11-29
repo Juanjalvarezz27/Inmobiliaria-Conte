@@ -1,6 +1,7 @@
 import {
   getFinanzasData,
   getPropiedadesFinanzasOpciones,
+  getEmpleadosFinanzasOpciones,
 } from "@/lib/actions/finanzas";
 import { FinanzasClient } from "./FinanzasClient";
 
@@ -29,7 +30,7 @@ export default async function FinanzasPage(props: PageProps) {
   const propiedadIdInicial = searchParams?.propiedadId || "TODAS";
 
   // Carga concurrente optimizada
-  const [finanzasData, propiedades] = await Promise.all([
+  const [finanzasData, propiedades, empleados] = await Promise.all([
     getFinanzasData({
       mes: mesActual,
       ano: anoActual,
@@ -37,6 +38,7 @@ export default async function FinanzasPage(props: PageProps) {
       pagina: 1,
     }),
     getPropiedadesFinanzasOpciones(),
+    getEmpleadosFinanzasOpciones(),
   ]);
 
   return (
@@ -45,6 +47,7 @@ export default async function FinanzasPage(props: PageProps) {
       mesInicial={mesActual}
       anoInicial={anoActual}
       propiedades={propiedades}
+      empleados={empleados}
     />
   );
 }

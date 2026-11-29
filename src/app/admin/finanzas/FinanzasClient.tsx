@@ -29,6 +29,7 @@ import type {
   TransaccionFinancieraItem,
   EstadisticasFinanzas,
   PropiedadFinanzasOpcion,
+  EmpleadoFinanzasOpcion,
 } from "./types";
 import {
   getFinanzasData,
@@ -68,6 +69,7 @@ interface FinanzasClientProps {
   mesInicial: number;
   anoInicial: number;
   propiedades: PropiedadFinanzasOpcion[];
+  empleados?: EmpleadoFinanzasOpcion[];
 }
 
 export function FinanzasClient({
@@ -75,6 +77,7 @@ export function FinanzasClient({
   mesInicial,
   anoInicial,
   propiedades,
+  empleados = [],
 }: FinanzasClientProps) {
   // Periodo activo
   const [mes, setMes] = useState<number>(mesInicial);
@@ -583,6 +586,7 @@ export function FinanzasClient({
           }}
           transaccionAEditar={transaccionAEditar}
           propiedades={propiedades}
+          empleados={empleados}
           onSubmit={handleGuardarTransaccion}
           isLoading={isSubmitting}
         />

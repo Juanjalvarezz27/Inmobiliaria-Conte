@@ -9,6 +9,8 @@ import {
   Coins,
   DollarSign,
   AlertCircle,
+  Mail,
+  User,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Modal } from "@/components/ui/modal";
@@ -19,7 +21,11 @@ import {
   MetodoPago,
   MonedaTransaccion,
 } from "@prisma/client";
-import type { TransaccionFinancieraItem, PropiedadFinanzasOpcion } from "./types";
+import type {
+  TransaccionFinancieraItem,
+  PropiedadFinanzasOpcion,
+  EmpleadoFinanzasOpcion,
+} from "./types";
 import type { TransaccionInput } from "@/lib/actions/finanzas";
 import { METODO_PAGO_CONFIG } from "./constants";
 
@@ -28,6 +34,7 @@ interface TransaccionFormModalProps {
   onClose: () => void;
   transaccionAEditar?: TransaccionFinancieraItem | null;
   propiedades: PropiedadFinanzasOpcion[];
+  empleados?: EmpleadoFinanzasOpcion[];
   onSubmit: (data: TransaccionInput) => Promise<boolean>;
   isLoading?: boolean;
 }
@@ -37,6 +44,7 @@ export function TransaccionFormModal({
   onClose,
   transaccionAEditar,
   propiedades,
+  empleados = [],
   onSubmit,
   isLoading = false,
 }: TransaccionFormModalProps) {
@@ -65,7 +73,7 @@ export function TransaccionFormModal({
 
   // Tasa BCV
   const [tasaBcv, setTasaBcv] = useState<string>(
-    transaccionAEditar?.tasaBcv ? transaccionAEditar.tasaBcv.toString() : "899.27"
+    transaccionAEditar?.tasaBcv ? transaccionAEditar.tasaBcv.toFixed(2) : "899.27"
   );
   const [tasaBcvOficial, setTasaBcvOficial] = useState<number | null>(null);
   const [cargandoTasa, setCargandoTasa] = useState(false);
@@ -91,6 +99,9 @@ export function TransaccionFormModal({
     transaccionAEditar?.comprobanteUrl || ""
   );
   const [notas, setNotas] = useState<string>(transaccionAEditar?.notas || "");
+  const [enviarComprobanteCorreo, setEnviarComprobanteCorreo] = useState<boolean>(false);
+  const [emailComprobante, setEmailComprobante] = useState<string>("");
+  const [empleadoSeleccionadoId, setEmpleadoSeleccionadoId] = useState<string>("");
 
   // Consultar la tasa BCV oficial (del día o histórica según fecha)
   const consultarTasaBcv = async (fechaParam?: string) => {
@@ -104,7 +115,7 @@ export function TransaccionFormModal({
         setTasaBcvOficial(json.data.tasa);
         setEsTasaFallback(!!json.data.esFallback);
         if (!transaccionAEditar?.tasaBcv || fechaParam) {
-          setTasaBcv(json.data.tasa.toString());
+          setTasaBcv(json.data.tasa.toFixed(2));
         }
       }
     } catch (e) {
@@ -140,7 +151,7 @@ export function TransaccionFormModal({
           : ""
       );
       if (transaccionAEditar.tasaBcv) {
-        setTasaBcv(transaccionAEditar.tasaBcv.toString());
+        setTasaBcv(transaccionAEditar.tasaBcv.toFixed(2));
       }
       setFecha(transaccionAEditar.fecha.split("T")[0]);
       setMetodoPago(transaccionAEditar.metodoPago);
@@ -150,6 +161,9 @@ export function TransaccionFormModal({
       setComprobanteUrl(transaccionAEditar.comprobanteUrl || "");
       setNotas(transaccionAEditar.notas || "");
       setEditandoTasaManual(false);
+      setEnviarComprobanteCorreo(false);
+      setEmailComprobante("");
+      setEmpleadoSeleccionadoId("");
     } else {
       setTipo(TipoTransaccionFinanciera.EGRESO);
       setCategoria(CategoriaTransaccion.OTRO);
@@ -162,6 +176,9 @@ export function TransaccionFormModal({
       setReferencia("");
       setBeneficiario("");
       setPropiedadId("GENERAL");
+      setEnviarComprobanteCorreo(false);
+      setEmailComprobante("");
+      setEmpleadoSeleccionadoId("");
       setComprobanteUrl("");
       setNotas("");
       setEditandoTasaManual(false);
@@ -212,7 +229,7 @@ export function TransaccionFormModal({
       }
       montoFinal = Number((bsNum / tasa).toFixed(2));
       montoOriginalFinal = Number(bsNum.toFixed(2));
-      tasaBcvFinal = Number(tasa.toFixed(4));
+      tasaBcvFinal = Number(tasa.toFixed(2));
     } else {
       const usdNum = parseFloat(montoUsd);
       if (isNaN(usdNum) || usdNum <= 0) {
@@ -227,6 +244,13 @@ export function TransaccionFormModal({
     if (!fecha) {
       toast.error("Selecciona la fecha del movimiento.");
       return;
+    }
+
+    if (tipo === TipoTransaccionFinanciera.EGRESO && enviarComprobanteCorreo) {
+      if (!empleadoSeleccionadoId || !emailComprobante.trim() || !emailComprobante.includes("@")) {
+        toast.error("Selecciona un empleado de la lista para enviar el comprobante.");
+        return;
+      }
     }
 
     const inputData: TransaccionInput = {
@@ -245,6 +269,11 @@ export function TransaccionFormModal({
       propiedadId: propiedadId === "GENERAL" ? null : propiedadId,
       unidadId: null,
       notas: notas.trim() || null,
+      enviarComprobanteCorreo: tipo === TipoTransaccionFinanciera.EGRESO ? enviarComprobanteCorreo : false,
+      emailComprobante:
+        tipo === TipoTransaccionFinanciera.EGRESO && enviarComprobanteCorreo
+          ? emailComprobante.trim()
+          : null,
     };
 
     const exito = await onSubmit(inputData);
@@ -455,8 +484,8 @@ export function TransaccionFormModal({
                     <div className="relative">
                       <input
                         type="number"
-                        step="0.0001"
-                        min="0.0001"
+                        step="0.01"
+                        min="0.01"
                         value={tasaBcv}
                         onChange={(e) => setTasaBcv(e.target.value)}
                         placeholder="Tasa en Bs/USD"
@@ -475,7 +504,7 @@ export function TransaccionFormModal({
                         <span className="font-mono font-bold text-slate-900 truncate">
                           {parseFloat(tasaBcv).toLocaleString("es-VE", {
                             minimumFractionDigits: 2,
-                            maximumFractionDigits: 4,
+                            maximumFractionDigits: 2,
                           })}{" "}
                           Bs/USD
                         </span>
@@ -613,6 +642,71 @@ export function TransaccionFormModal({
                 />
               </div>
             </div>
+
+            {/* Envío opcional de comprobante de pago por correo para Egresos */}
+            {tipo === TipoTransaccionFinanciera.EGRESO && (
+              <div className="sm:col-span-2 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={enviarComprobanteCorreo}
+                    onChange={(e) => setEnviarComprobanteCorreo(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-[#175E38] focus:ring-[#175E38] cursor-pointer"
+                  />
+                  <Mail className="w-4 h-4 text-[#175E38] shrink-0" />
+                  <span className="text-xs font-bold text-slate-800">
+                    Enviar comprobante de pago por correo electrónico
+                  </span>
+                </label>
+
+                {enviarComprobanteCorreo && (
+                  <div className="pt-1 space-y-2">
+                    {empleados.length > 0 ? (
+                      <>
+                        <div>
+                          <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                            Personal Destinatario <span className="text-rose-500">*</span>
+                          </label>
+                          <Select
+                            value={empleadoSeleccionadoId}
+                            onChange={(val) => {
+                              setEmpleadoSeleccionadoId(val);
+                              const emp = empleados.find((e) => e.id === val);
+                              if (emp) {
+                                setBeneficiario(emp.nombreCompleto);
+                                setEmailComprobante(emp.email);
+                              } else {
+                                setEmailComprobante("");
+                              }
+                            }}
+                            options={empleados.map((e) => ({
+                              value: e.id,
+                              label: e.nombreCompleto,
+                            }))}
+                            placeholder="Elegir empleado..."
+                            searchable={true}
+                            searchPlaceholder="Buscar empleado por nombre..."
+                            pageSize={5}
+                            compact={true}
+                            icon={<User className="w-4 h-4 text-slate-400" />}
+                          />
+                        </div>
+                        {emailComprobante && (
+                          <p className="text-[11px] text-slate-500 font-medium">
+                            Se enviará al correo registrado:{" "}
+                            <span className="font-semibold text-slate-700">{emailComprobante}</span>
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                        No hay empleados activos con correo electrónico registrado.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Observaciones o Notas */}
             <div className="sm:col-span-2">

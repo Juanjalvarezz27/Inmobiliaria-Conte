@@ -96,10 +96,10 @@ export function InquilinoPagosClient({
         setTasaBcv(json.data);
         const msgEur =
           tieneContratosEur && json.data.tasaEur
-            ? ` · Euro BCV: Bs. ${json.data.tasaEur.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
+            ? ` · Euro BCV: Bs. ${json.data.tasaEur.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
             : "";
         toast.success(
-          `Tasa BCV actualizada — Dólar: Bs. ${json.data.tasa.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}${msgEur}`
+          `Tasa BCV actualizada — Dólar: Bs. ${json.data.tasa.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${msgEur}`
         );
       } else {
         toast.error("No se pudo obtener la tasa actualizada.");
@@ -521,7 +521,7 @@ export function InquilinoPagosClient({
                     1 USD (Dólar BCV) =
                   </span>
                   <span className="text-base sm:text-xl font-black font-heading text-white whitespace-nowrap">
-                    Bs. {tasaBcv.tasa.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
+                    Bs. {tasaBcv.tasa.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               )}
@@ -531,7 +531,7 @@ export function InquilinoPagosClient({
                     1 EUR (Euro BCV) =
                   </span>
                   <span className="text-base sm:text-xl font-black font-heading text-white whitespace-nowrap">
-                    Bs. {tasaBcv.tasaEur.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
+                    Bs. {tasaBcv.tasaEur.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               )}

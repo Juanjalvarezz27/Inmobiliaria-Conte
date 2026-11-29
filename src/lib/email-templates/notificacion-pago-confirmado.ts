@@ -18,6 +18,10 @@ export interface NotificacionPagoConfirmadoParams {
   metodoPago: MetodoPago;
   referencia?: string | null;
   fechaPago: string | Date;
+  adjuntoPdf?: {
+    filename: string;
+    content: Buffer;
+  } | null;
 }
 
 // Envía notificación oficial al inquilino cuando su pago o abono es confirmado en el sistema
@@ -40,6 +44,7 @@ export async function enviarNotificacionPagoConfirmadoInquilino(
       metodoPago,
       referencia,
       fechaPago,
+      adjuntoPdf,
     } = params;
 
     if (!inquilinoEmail || !inquilinoEmail.includes("@")) {
@@ -211,7 +216,11 @@ export async function enviarNotificacionPagoConfirmadoInquilino(
               <!-- Mensaje Informativo -->
               <div style="margin-top: 16px; padding: 12px 16px; background-color: #F8FAFC; border-radius: 10px; border: 1px solid #E2E8F0; text-align: center;">
                 <p style="margin: 0; color: #475569; font-size: 12px; line-height: 1.5;">
-                  Puedes consultar el histórico de tus pagos y generar tus recibos en PDF ingresando con tu usuario en el <strong>Portal del Inquilino</strong>.
+                  ${
+                    adjuntoPdf
+                      ? "Adjunto a este correo encontrarás tu <strong>Nota de Entrega / Recibo Oficial en PDF</strong> con el comprobante consolidado. También puedes consultarlo en el <strong>Portal del Inquilino</strong>."
+                      : "Puedes consultar el histórico de tus pagos y generar tus recibos en PDF ingresando con tu usuario en el <strong>Portal del Inquilino</strong>."
+                  }
                 </p>
               </div>
             </td>
@@ -236,8 +245,17 @@ export async function enviarNotificacionPagoConfirmadoInquilino(
 
     const info = await sendEmail({
       to: inquilinoEmail.trim(),
-      subject: `✅ Pago Confirmado: ${unidadCodigo} (${mesNombre} ${periodoAno}) — Inmobiliaria Conté`,
+      subject: `✅ ${adjuntoPdf && esSolvente ? "Recibo / Nota de Entrega" : "Pago Confirmado"}: ${unidadCodigo} (${mesNombre} ${periodoAno}) — Inmobiliaria Conté`,
       html,
+      attachments: adjuntoPdf
+        ? [
+            {
+              filename: adjuntoPdf.filename,
+              content: adjuntoPdf.content,
+              contentType: "application/pdf",
+            },
+          ]
+        : undefined,
     });
 
     return { success: true, messageId: info?.messageId };

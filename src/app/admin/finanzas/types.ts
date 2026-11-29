@@ -87,6 +87,13 @@ export interface PropiedadFinanzasOpcion {
   count: number;
 }
 
+export interface EmpleadoFinanzasOpcion {
+  id: string;
+  nombreCompleto: string;
+  cargo: string;
+  email: string;
+}
+
 export interface FiltrosFinanzas {
   mes: number;
   ano: number;
