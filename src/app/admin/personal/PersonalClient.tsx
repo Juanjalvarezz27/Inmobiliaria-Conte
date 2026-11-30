@@ -30,6 +30,7 @@ import {
   type RegistroAsistenciaItem,
 } from "./types";
 import {
+  esPendienteMarcarHoy,
   type GrupoDirectorio,
   type GrupoTareas,
 } from "./tabs/tab-helpers";
@@ -196,7 +197,7 @@ export function PersonalClient({ initialData }: PersonalClientProps) {
         (e.asistenciaHoy.estado === EstadoAsistencia.PRESENTE ||
           e.asistenciaHoy.estado === EstadoAsistencia.RETARDO)
     ).length;
-    const sinMarcarHoy = data.empleados.filter((e) => e.activo && !e.asistenciaHoy).length;
+    const sinMarcarHoy = data.empleados.filter(esPendienteMarcarHoy).length;
     const faltasHoy = data.empleados.filter(
       (e) =>
         e.asistenciaHoy &&
@@ -262,7 +263,7 @@ export function PersonalClient({ initialData }: PersonalClientProps) {
           return false;
       }
       if (filtroEstado === "SIN_MARCAR_HOY") {
-        if (!emp.activo || emp.asistenciaHoy) return false;
+        if (!esPendienteMarcarHoy(emp)) return false;
       }
       if (filtroEstado === "FALTAS_HOY") {
         if (

@@ -38,9 +38,9 @@ export const operacionesFileRouter = {
       return { url: file.ufsUrl || file.url };
     }),
 
-  // Fotos de incidencias y novedades de seguridad (hasta 3 fotos)
+  // Fotos de incidencias y novedades de seguridad (hasta 6 fotos)
   fotoIncidencia: f({
-    image: { maxFileSize: "4MB", maxFileCount: 3 },
+    image: { maxFileSize: "4MB", maxFileCount: 6 },
   })
     .middleware(async () => {
       const user = await getUploadSession();

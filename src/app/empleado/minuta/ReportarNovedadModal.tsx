@@ -77,7 +77,7 @@ const OPCIONES_CATEGORIA: SelectOption[] = [
   },
 ];
 
-const MAX_FOTOS = 2;
+const MAX_FOTOS = 6;
 
 export function ReportarNovedadModal({
   isOpen,
@@ -550,7 +550,7 @@ export function ReportarNovedadModal({
 
             {/* Galería de fotos cargadas */}
             {fotos.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-3">
                 {fotos.map((url, idx) => (
                   <div key={idx} className="relative aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-900 group">
                     <Image

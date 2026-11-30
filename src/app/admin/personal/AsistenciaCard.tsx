@@ -58,8 +58,15 @@ function getCargoIcon(cargo: CargoEmpleado) {
 }
 
 // Efecto sol ambiental según estado de asistencia
-function getAsistenciaSunColors(asist: RegistroAsistenciaItem | null | undefined) {
+function getAsistenciaSunColors(asist: RegistroAsistenciaItem | null | undefined, cargo?: CargoEmpleado) {
   if (!asist) {
+    if (cargo === CargoEmpleado.SEGURIDAD) {
+      return {
+        glow: "bg-slate-400/20",
+        ring: "bg-slate-400/[0.08] border-slate-300/25",
+        sun: "from-slate-500/20 to-transparent",
+      };
+    }
     return {
       glow: "bg-amber-400/20",
       ring: "bg-amber-400/[0.08] border-amber-300/25",
@@ -144,15 +151,16 @@ export function AsistenciaCard({
 }: AsistenciaCardProps) {
   const asist = emp.asistenciaHoy;
   const cargoConfig = CARGO_CONFIG[emp.cargo] || CARGO_CONFIG.OTRO;
-  const sunColors = getAsistenciaSunColors(asist);
+  const sunColors = getAsistenciaSunColors(asist, emp.cargo);
   const nombreCompleto = `${emp.nombre} ${emp.apellido || ""}`.trim();
   const estadoConfig = asist ? ESTADO_ASISTENCIA_CONFIG[asist.estado] : null;
 
-  // Formato de horas de entrada y salida
+  // Formato de horas de entrada y salida en hora oficial de Caracas
   const horaEntrada = asist
     ? new Date(asist.horaEntrada).toLocaleTimeString("es-VE", {
         hour: "2-digit",
         minute: "2-digit",
+        timeZone: "America/Caracas",
       })
     : null;
 
@@ -160,6 +168,7 @@ export function AsistenciaCard({
     ? new Date(asist.horaSalida).toLocaleTimeString("es-VE", {
         hour: "2-digit",
         minute: "2-digit",
+        timeZone: "America/Caracas",
       })
     : null;
 
@@ -210,6 +219,10 @@ export function AsistenciaCard({
                   <span>{estadoConfig.label}</span>
                 </span>
               </div>
+            ) : emp.cargo === CargoEmpleado.SEGURIDAD ? (
+              <span className="inline-flex items-center gap-1 font-bold text-[11px] px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200/90 shadow-2xs">
+                <span>🛡️ Fuera de turno</span>
+              </span>
             ) : (
               <span className="inline-flex items-center gap-1 font-bold text-[11px] px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/90 shadow-2xs">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />

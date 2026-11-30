@@ -9,10 +9,15 @@ import { Select } from "@/components/ui/select";
 import { EstadoAsistencia } from "@prisma/client";
 import {
   ESTADO_ASISTENCIA_CONFIG,
-  getFechaLocalHoy,
   type EmpleadoItem,
   type RegistroAsistenciaItem,
 } from "./types";
+import {
+  crearFechaCaracas,
+  formatearFechaISOVenezuela,
+  formatearHora24,
+  obtenerFechaHoyVenezuela,
+} from "@/lib/date-utils";
 import type { RegistrarAsistenciaInput } from "@/lib/actions/personal";
 
 interface AsistenciaModalProps {
@@ -51,8 +56,8 @@ export function AsistenciaModal({
   registroEditar = null,
   fechaPreseleccionada,
 }: AsistenciaModalProps) {
-  const hoyStr = getFechaLocalHoy();
-  const ahoraHora = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const hoyStr = obtenerFechaHoyVenezuela();
+  const ahoraHora = formatearHora24(new Date().toISOString());
 
   const [fecha, setFecha] = useState(hoyStr);
   const [horaEntrada, setHoraEntrada] = useState(ahoraHora);
@@ -87,17 +92,10 @@ export function AsistenciaModal({
     });
 
     if (registroEditar) {
-      const entradaDate = new Date(registroEditar.horaEntrada);
-      const salidaDate = registroEditar.horaSalida ? new Date(registroEditar.horaSalida) : null;
-
-      setFecha(registroEditar.fecha.split("T")[0]);
-      setHoraEntrada(
-        entradaDate.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
-      );
+      setFecha(formatearFechaISOVenezuela(registroEditar.fecha));
+      setHoraEntrada(formatearHora24(registroEditar.horaEntrada));
       setHoraSalida(
-        salidaDate
-          ? salidaDate.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
-          : ""
+        registroEditar.horaSalida ? formatearHora24(registroEditar.horaSalida) : ""
       );
       // Si es una inasistencia que se va a regularizar, sugerimos PRESENTE para agilizar el flujo
       setEstado(
@@ -111,18 +109,11 @@ export function AsistenciaModal({
           : registroEditar.observaciones || ""
       );
     } else if (empleado?.asistenciaHoy && (!fechaPreseleccionada || fechaPreseleccionada === hoyStr)) {
-      const entradaDate = new Date(empleado.asistenciaHoy.horaEntrada);
-      const salidaDate = empleado.asistenciaHoy.horaSalida
-        ? new Date(empleado.asistenciaHoy.horaSalida)
-        : null;
-
-      setFecha(empleado.asistenciaHoy.fecha.split("T")[0]);
-      setHoraEntrada(
-        entradaDate.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
-      );
+      setFecha(formatearFechaISOVenezuela(empleado.asistenciaHoy.fecha));
+      setHoraEntrada(formatearHora24(empleado.asistenciaHoy.horaEntrada));
       setHoraSalida(
-        salidaDate
-          ? salidaDate.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+        empleado.asistenciaHoy.horaSalida
+          ? formatearHora24(empleado.asistenciaHoy.horaSalida)
           : ""
       );
       setEstado(normalizarEstadoAsistencia(empleado.asistenciaHoy.estado));
@@ -149,15 +140,15 @@ export function AsistenciaModal({
       return;
     }
 
-    // Construcción de timestamps locales seguros combinando fecha YYYY-MM-DD y hora HH:mm
+    // Construcción de timestamps en hora oficial de Caracas (UTC-4)
     const [year, month, day] = fecha.split("-").map(Number);
     const [hE, mE] = horaEntrada.split(":").map(Number);
-    const entradaDate = new Date(year, month - 1, day, hE, mE, 0);
+    const entradaDate = crearFechaCaracas(year, month, day, hE, mE, 0);
 
     let salidaIso: string | null = null;
     if (horaSalida) {
       const [hS, mS] = horaSalida.split(":").map(Number);
-      const salidaDate = new Date(year, month - 1, day, hS, mS, 0);
+      const salidaDate = crearFechaCaracas(year, month, day, hS, mS, 0);
       salidaIso = salidaDate.toISOString();
     }
 

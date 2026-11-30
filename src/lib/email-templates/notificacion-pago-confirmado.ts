@@ -66,6 +66,7 @@ export async function enviarNotificacionPagoConfirmadoInquilino(
             day: "2-digit",
             month: "short",
             year: "numeric",
+            timeZone: "America/Caracas",
           });
         }
       } catch {

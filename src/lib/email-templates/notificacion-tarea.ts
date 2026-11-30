@@ -56,6 +56,7 @@ export async function enviarNotificacionNuevaTarea(params: NotificacionTareaPara
           day: "2-digit",
           month: "short",
           year: "numeric",
+          timeZone: "America/Caracas",
         })
       : "Sin fecha límite";
 

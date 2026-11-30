@@ -1,7 +1,34 @@
+import { CargoEmpleado, EstadoAsistencia } from "@prisma/client";
 import { EmpleadoItem, TareaEmpleadoItem } from "../types";
 
 export const PAGE_SIZE_TAREAS = 6;
 export const PAGE_SIZE_ASISTENCIA = 8;
+
+// Excluye personal de seguridad rotativo de alertas "sin marcar" cuando no registra entrada hoy
+export function esPendienteMarcarHoy(emp: EmpleadoItem): boolean {
+  return emp.activo && !emp.asistenciaHoy && emp.cargo !== CargoEmpleado.SEGURIDAD;
+}
+
+// Evalúa si un inmueble con vigilantes activos tiene cobertura de guardia en el día
+export function getCoberturaSeguridadGrupo(empleados: EmpleadoItem[]) {
+  const vigilantesActivos = empleados.filter(
+    (e) => e.activo && e.cargo === CargoEmpleado.SEGURIDAD
+  );
+  if (vigilantesActivos.length === 0) return null;
+
+  const enGuardia = vigilantesActivos.filter(
+    (e) =>
+      e.asistenciaHoy &&
+      (e.asistenciaHoy.estado === EstadoAsistencia.PRESENTE ||
+        e.asistenciaHoy.estado === EstadoAsistencia.RETARDO)
+  ).length;
+
+  return {
+    total: vigilantesActivos.length,
+    enGuardia,
+    cubierta: enGuardia > 0,
+  };
+}
 
 export interface PropiedadGrupoInfo {
   id: string;

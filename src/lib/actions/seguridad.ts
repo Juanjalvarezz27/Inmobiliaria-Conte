@@ -42,7 +42,7 @@ const registrarIncidenciaSchema = z.object({
   categoria: z.nativeEnum(CategoriaNovedad),
   titulo: z.string().trim().min(3, "El título debe tener al menos 3 caracteres").max(120),
   descripcion: z.string().trim().min(5, "El detalle debe tener al menos 5 caracteres").max(2000),
-  fotos: z.array(z.string().url()).optional().default([]),
+  fotos: z.array(z.string().url()).max(6, "Máximo 6 fotografías por novedad").optional().default([]),
 });
 
 // Helper de sesión y obtención del perfil de empleado
@@ -401,6 +401,9 @@ export async function actualizarIncidenciaAction(formData: {
     }
     if (!descripcion?.trim() || descripcion.trim().length < 5) {
       return { success: false, error: "El detalle debe tener al menos 5 caracteres." };
+    }
+    if (fotos && fotos.length > 6) {
+      return { success: false, error: "Máximo 6 fotografías por novedad." };
     }
 
     const incidenciaExistente = await prisma.novedadMinuta.findUnique({

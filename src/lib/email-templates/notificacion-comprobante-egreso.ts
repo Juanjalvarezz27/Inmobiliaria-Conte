@@ -53,6 +53,7 @@ export async function enviarNotificacionComprobanteEgreso(
             day: "2-digit",
             month: "short",
             year: "numeric",
+            timeZone: "America/Caracas",
           });
         }
       } catch {

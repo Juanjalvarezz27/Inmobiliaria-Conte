@@ -30,7 +30,7 @@ import { comprimirImagen, formatearBytes, PRESETS_COMPRESION } from "@/lib/file-
 import type { PagoItem } from "./types";
 import { rechazarComprobanteReportadoAction, type RegistrarPagoInput } from "@/lib/actions/cobranza";
 import { METODO_PAGO_CONFIG } from "@/lib/constants/pagos";
-import { MESES } from "@/lib/date-utils";
+import { MESES, formatearFechaISOVenezuela, obtenerFechaHoyVenezuela } from "@/lib/date-utils";
 
 interface PagoFormModalProps {
   isOpen: boolean;
@@ -80,21 +80,23 @@ function PagoFormContent({
   const monedaRef = useRef(monedaOriginal);
   monedaRef.current = monedaOriginal;
 
-  const hoyStr = new Date().toISOString().split("T")[0];
+  const hoyStr = obtenerFechaHoyVenezuela();
   const [fechaPago, setFechaPago] = useState<string>(
-    pago.fechaPago ? pago.fechaPago.split("T")[0] : hoyStr
+    esPorConfirmar && pago.fechaPago ? formatearFechaISOVenezuela(pago.fechaPago) : hoyStr
   );
 
   // Estados para tasa BCV oficial y edicion manual
   const [tasaBcv, setTasaBcv] = useState<string>(
-    pago.tasaBcv ? pago.tasaBcv.toFixed(2) : "914.02"
+    esPorConfirmar && pago.tasaBcv ? pago.tasaBcv.toFixed(2) : "914.02"
   );
-  const [tasaDolarDia, setTasaDolarDia] = useState<number | null>(pago.tasaDolarBcvDia ?? null);
+  const [tasaDolarDia, setTasaDolarDia] = useState<number | null>(
+    esPorConfirmar ? (pago.tasaDolarBcvDia ?? null) : null
+  );
   const [cargandoTasa, setCargandoTasa] = useState(false);
   const [editandoTasaManual, setEditandoTasaManual] = useState(false);
   const [esTasaFallback, setEsTasaFallback] = useState(false);
 
-  // Estados para montos segun moneda
+  // Estados para montos segun moneda (solo prellenar montoBs previo cuando es un reporte por confirmar)
   const montoInicialUsd =
     esPorConfirmar && montoReportadoParsed && montoReportadoParsed > 0 && montoReportadoParsed <= saldoRestante
       ? montoReportadoParsed.toFixed(2)
@@ -102,9 +104,9 @@ function PagoFormContent({
       ? saldoRestante.toString()
       : pago.montoEsperado.toString();
 
-  const tasaInicialNum = pago.tasaBcv ? Number(pago.tasaBcv.toFixed(2)) : 914.02;
+  const tasaInicialNum = esPorConfirmar && pago.tasaBcv ? Number(pago.tasaBcv.toFixed(2)) : 914.02;
   const montoInicialBs =
-    pago.montoBs
+    esPorConfirmar && pago.montoBs
       ? pago.montoBs.toString()
       : monedaInicial === MonedaTransaccion.VES && tasaInicialNum > 0 && parseFloat(montoInicialUsd) > 0
       ? (parseFloat(montoInicialUsd) * tasaInicialNum).toFixed(2)
@@ -121,8 +123,8 @@ function PagoFormContent({
       : MetodoPago.EFECTIVO_USD
   );
 
-  const [referencia, setReferencia] = useState<string>(pago.referencia || "");
-  const [comprobanteUrl, setComprobanteUrl] = useState<string>(pago.comprobanteUrl || "");
+  const [referencia, setReferencia] = useState<string>(esPorConfirmar && pago.referencia ? pago.referencia : "");
+  const [comprobanteUrl, setComprobanteUrl] = useState<string>(esPorConfirmar && pago.comprobanteUrl ? pago.comprobanteUrl : "");
   const [notas, setNotas] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
@@ -152,7 +154,7 @@ function PagoFormContent({
           if (!editandoTasaManual || fechaParam) {
             const tasaRedondeada = Number(nuevaTasa.toFixed(2));
             setTasaBcv(tasaRedondeada.toFixed(2));
-            if (monedaRef.current === MonedaTransaccion.VES && !pago.montoBs && montoUsd) {
+            if (monedaRef.current === MonedaTransaccion.VES && !(esPorConfirmar && pago.montoBs) && montoUsd) {
               setMontoBs((parseFloat(montoUsd) * tasaRedondeada).toFixed(2));
             }
           }
@@ -166,7 +168,7 @@ function PagoFormContent({
   };
 
   useEffect(() => {
-    if (!pago.tasaBcv) {
+    if (!esPorConfirmar || !pago.tasaBcv) {
       consultarTasaBcv(fechaPago, false);
     } else if (esTasaEur && !pago.tasaDolarBcvDia) {
       consultarTasaBcv(fechaPago, true);

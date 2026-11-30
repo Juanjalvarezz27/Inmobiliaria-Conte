@@ -361,6 +361,15 @@ export function EmpleadoCard({
                         : `Entrada: ${formatearHora12(emp.asistenciaHoy.horaEntrada)}`}
                     </div>
                   </>
+                ) : emp.cargo === CargoEmpleado.SEGURIDAD ? (
+                  <>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs">
+                      🛡️ Fuera de turno
+                    </span>
+                    <div className="text-[10px] text-slate-500 font-semibold hover:underline">
+                      + Registrar / Falta
+                    </div>
+                  </>
                 ) : (
                   <>
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shadow-2xs">

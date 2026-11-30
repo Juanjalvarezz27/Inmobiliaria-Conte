@@ -19,6 +19,7 @@ import { enviarNotificacionTicketCanceladoReasignado } from "@/lib/email-templat
 import { CATEGORIAS_TICKET } from "@/lib/constants/mantenimiento";
 import { resolverTelefonoAdmin } from "@/lib/constants/contacto";
 import { obtenerTelefonoAdminActivo } from "@/lib/admin-contacto";
+import { getRangosMesVenezuela } from "@/lib/date-utils";
 
 /**
  * Helper para despachar tareas asíncronas secundarias en segundo plano (emails)
@@ -182,8 +183,7 @@ export async function getTicketsAdmin({
     const where: Prisma.TicketMantenimientoWhereInput =
       whereAnd.length > 0 ? { AND: whereAnd } : {};
 
-    const ahora = new Date();
-    const inicioMes = new Date(Date.UTC(ahora.getFullYear(), ahora.getMonth(), 1));
+    const { inicioMes } = getRangosMesVenezuela();
 
     // Consultas paralelas para máxima velocidad
     const [

@@ -38,97 +38,115 @@ export function getNombreMes(mes: number): string {
   return "";
 }
 
-// Formatea hora en formato 24 horas: "14:30"
+// Normalización de zona horaria oficial venezolana (America/Caracas, UTC-4)
+export const ZONA_HORARIA_VENEZUELA = "America/Caracas";
+export const OFFSET_CARACAS_HORAS = 4; // UTC-4 permanente en Venezuela
+
+// Obtiene el día de la semana (0=Dom..6=Sáb) para una terna año/mes/día en Caracas
+function getDiaSemanaVenezuela(ano: number, mes: number, dia: number): number {
+  return new Date(Date.UTC(ano, mes - 1, dia, 12, 0, 0)).getUTCDay();
+}
+
+// Construye un Date UTC equivalente a la hora local de Caracas (UTC-4)
+export function crearFechaCaracas(
+  ano: number,
+  mes: number,
+  dia: number,
+  hora = 0,
+  minuto = 0,
+  segundo = 0
+): Date {
+  return new Date(Date.UTC(ano, mes - 1, dia, hora + OFFSET_CARACAS_HORAS, minuto, segundo, 0));
+}
+
+// Formatea un Date o ISO string a YYYY-MM-DD en hora de Caracas
+export function formatearFechaISOVenezuela(fecha?: Date | string | null): string {
+  const { ano, mes, dia } = getPartesFechaVenezuela(fecha);
+  return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
+
+// Formatea hora en formato 24 horas en hora de Caracas: "14:30"
 export function formatearHora24(isoStr: string | null | undefined): string {
   if (!isoStr) return "--:--";
   try {
     const d = new Date(isoStr);
     if (isNaN(d.getTime())) return "--:--";
-    const hours = String(d.getHours()).padStart(2, "0");
-    const minutes = String(d.getMinutes()).padStart(2, "0");
-    return `${hours}:${minutes}`;
+    const { hora, minuto } = getPartesFechaVenezuela(d);
+    return `${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}`;
   } catch {
     return "--:--";
   }
 }
 
-// Formatea hora en formato 12 horas con espacio ASCII estándar (evita caracteres invisibles U+202F de ICU)
+// Formatea hora en formato 12 horas en hora de Caracas con espacio ASCII estándar
 export function formatearHora12(isoStr: string | null | undefined): string {
   if (!isoStr) return "--:--";
   try {
     const d = new Date(isoStr);
     if (isNaN(d.getTime())) return "--:--";
-    let hours = d.getHours();
-    const minutes = String(d.getMinutes()).padStart(2, "0");
-    const ampm = hours >= 12 ? "p. m." : "a. m.";
-    hours = hours % 12;
-    hours = hours ? hours : 12;
-    const strHours = String(hours).padStart(2, "0");
-    return `${strHours}:${minutes} ${ampm}`;
+    const { hora, minuto } = getPartesFechaVenezuela(d);
+    const ampm = hora >= 12 ? "p. m." : "a. m.";
+    const hours12 = hora % 12 || 12;
+    return `${String(hours12).padStart(2, "0")}:${String(minuto).padStart(2, "0")} ${ampm}`;
   } catch {
     return "--:--";
   }
 }
 
-// Formatea fecha larga determinista: "Miércoles, 21 de Octubre de 2026"
+// Formatea fecha larga determinista en hora de Caracas: "Miércoles, 21 de Octubre de 2026"
 export function formatearFechaLarga(date: Date = new Date()): string {
   try {
-    const diaSemana = DIAS_SEMANA[date.getDay()];
-    const dia = date.getDate();
-    const mes = MESES[date.getMonth()];
-    const ano = date.getFullYear();
-    return `${diaSemana}, ${dia} de ${mes} de ${ano}`;
+    const { ano, mes, dia } = getPartesFechaVenezuela(date);
+    const diaSemana = DIAS_SEMANA[getDiaSemanaVenezuela(ano, mes, dia)];
+    const mesNombre = MESES[mes - 1];
+    return `${diaSemana}, ${dia} de ${mesNombre} de ${ano}`;
   } catch {
     return "";
   }
 }
 
-// Formatea fecha corta determinista: "mié, 21 oct"
+// Formatea fecha corta determinista en hora de Caracas: "mié, 21 oct"
 export function formatearFechaCorta(isoStr: string | null | undefined): string {
   if (!isoStr) return "--";
   try {
     const d = new Date(isoStr);
     if (isNaN(d.getTime())) return "--";
-    const diaSem = DIAS_ABREV[d.getDay()];
-    const diaNum = d.getDate();
-    const mes = MESES_ABREV[d.getMonth()];
-    return `${diaSem}, ${diaNum} ${mes}`;
+    const { ano, mes, dia } = getPartesFechaVenezuela(d);
+    const diaSem = DIAS_ABREV[getDiaSemanaVenezuela(ano, mes, dia)];
+    const mesAbrev = MESES_ABREV[mes - 1];
+    return `${diaSem}, ${dia} ${mesAbrev}`;
   } catch {
     return "--";
   }
 }
 
-// Formatea fecha numérica: "21/10/2026"
+// Formatea fecha numérica en hora de Caracas: "21/10/2026"
 export function formatearFechaNumerica(isoStr: string | null | undefined): string {
   if (!isoStr) return "--/--/----";
   try {
     const d = new Date(isoStr);
     if (isNaN(d.getTime())) return "--/--/----";
-    const dia = String(d.getDate()).padStart(2, "0");
-    const mes = String(d.getMonth() + 1).padStart(2, "0");
-    const ano = d.getFullYear();
-    return `${dia}/${mes}/${ano}`;
+    const { ano, mes, dia } = getPartesFechaVenezuela(d);
+    return `${String(dia).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${ano}`;
   } catch {
     return "--/--/----";
   }
 }
 
-// Formatea fecha en español determinista: "21 de Octubre de 2026"
+// Formatea fecha en español determinista en hora de Caracas: "21 de Octubre de 2026"
 export function formatearFechaEspanol(isoStr: string | null | undefined): string {
   if (!isoStr) return "--";
   try {
     const d = new Date(isoStr);
     if (isNaN(d.getTime())) return "--";
-    const dia = d.getDate();
-    const mes = MESES[d.getMonth()];
-    const ano = d.getFullYear();
-    return `${dia} de ${mes} de ${ano}`;
+    const { ano, mes, dia } = getPartesFechaVenezuela(d);
+    return `${dia} de ${MESES[mes - 1]} de ${ano}`;
   } catch {
     return "--";
   }
 }
 
-// Formatea cabecera para agrupación de eventos por día con detección de Hoy y Ayer
+// Formatea cabecera para agrupación de eventos por día en hora de Caracas
 export function formatearCabeceraFecha(isoStr: string | null | undefined): {
   titulo: string;
   esHoy: boolean;
@@ -144,18 +162,18 @@ export function formatearCabeceraFecha(isoStr: string | null | undefined): {
       return { titulo: "Fecha inválida", esHoy: false, esAyer: false, fechaLimpia: "Fecha inválida" };
     }
 
-    const ahora = new Date();
-    const itemDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    const hoyDay = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate()).getTime();
-    const ayerDay = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 1).getTime();
+    const pItem = getPartesFechaVenezuela(d);
+    const pHoy = getPartesFechaVenezuela();
+    const itemDay = Date.UTC(pItem.ano, pItem.mes - 1, pItem.dia);
+    const hoyDay = Date.UTC(pHoy.ano, pHoy.mes - 1, pHoy.dia);
+    const ayerDay = Date.UTC(pHoy.ano, pHoy.mes - 1, pHoy.dia - 1);
 
     const esHoy = itemDay === hoyDay;
     const esAyer = itemDay === ayerDay;
 
-    const diaSem = DIAS_SEMANA[d.getDay()];
-    const diaNum = d.getDate();
-    const mes = MESES[d.getMonth()];
-    const fechaLimpia = `${diaSem}, ${diaNum} de ${mes}`;
+    const diaSem = DIAS_SEMANA[getDiaSemanaVenezuela(pItem.ano, pItem.mes, pItem.dia)];
+    const mesNombre = MESES[pItem.mes - 1];
+    const fechaLimpia = `${diaSem}, ${pItem.dia} de ${mesNombre}`;
 
     return {
       titulo: esHoy ? "Hoy" : esAyer ? "Ayer" : fechaLimpia,
@@ -167,9 +185,6 @@ export function formatearCabeceraFecha(isoStr: string | null | undefined): {
     return { titulo: "Fecha desconocida", esHoy: false, esAyer: false, fechaLimpia: "Fecha desconocida" };
   }
 }
-
-// Normalización de zona horaria oficial venezolana (America/Caracas, UTC-4)
-export const ZONA_HORARIA_VENEZUELA = "America/Caracas";
 
 // Obtiene la fecha actual en Venezuela en formato YYYY-MM-DD
 export function obtenerFechaHoyVenezuela(): string {

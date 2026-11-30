@@ -237,7 +237,7 @@ export function MinutaGuardiaClient({ initialData }: Props) {
             <span className="text-slate-300">•</span>
             <span className="flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              Hoy, {new Date().toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" })}
+              Hoy, {new Date().toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", timeZone: "America/Caracas" })}
             </span>
           </div>
         }

@@ -49,8 +49,8 @@ export const PRESETS_COMPRESION = {
   recibosServicios: { maxDimension: 1080, calidad: 0.62, pesoMaximoKB: 130, formatoSalida: "image/webp" } as OpcionesCompresionImagen,
   // Fotos de inmuebles y unidades (catálogo general)
   fotosInmueble: { maxDimension: 1280, calidad: 0.70, pesoMaximoKB: 200, formatoSalida: "image/webp" } as OpcionesCompresionImagen,
-  // Fotos de minutas y novedades de seguridad
-  fotosNovedad: { maxDimension: 1100, calidad: 0.65, pesoMaximoKB: 160, formatoSalida: "image/webp" } as OpcionesCompresionImagen,
+  // Fotos de minutas y novedades de seguridad (compresión agresiva para hasta 6 fotos)
+  fotosNovedad: { maxDimension: 1000, calidad: 0.58, pesoMaximoKB: 110, formatoSalida: "image/webp" } as OpcionesCompresionImagen,
 } as const;
 
 // Detección en memoria de soporte para exportación de WebP en Canvas

@@ -8,6 +8,8 @@ import { EmpleadoCard } from "../EmpleadoCard";
 import type { EmpleadoItem, RegistroAsistenciaItem } from "../types";
 import {
   type GrupoDirectorio,
+  esPendienteMarcarHoy,
+  getCoberturaSeguridadGrupo,
   getCornerSunConfig,
   getPropiedadBadge,
 } from "./tab-helpers";
@@ -77,7 +79,8 @@ export function PersonalDirectorioTab({
             (e.asistenciaHoy.estado === EstadoAsistencia.PRESENTE ||
               e.asistenciaHoy.estado === EstadoAsistencia.RETARDO)
         ).length;
-        const sinMarcarCount = grupo.empleados.filter((e) => e.activo && !e.asistenciaHoy).length;
+        const sinMarcarCount = grupo.empleados.filter(esPendienteMarcarHoy).length;
+        const coberturaSeguridad = getCoberturaSeguridadGrupo(grupo.empleados);
 
         return (
           <section
@@ -146,6 +149,19 @@ export function PersonalDirectorioTab({
                       <span className="font-semibold text-amber-800 bg-amber-50 border border-amber-200/70 px-1.5 py-0.5 rounded-md flex items-center gap-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                         {sinMarcarCount} sin marcar
+                      </span>
+                    )}
+                    {coberturaSeguridad && (
+                      <span
+                        className={`font-bold px-2 py-0.5 rounded-md border flex items-center gap-1 ${
+                          coberturaSeguridad.cubierta
+                            ? "text-blue-800 bg-blue-50 border-blue-200/80"
+                            : "text-rose-700 bg-rose-50 border-rose-200/80"
+                        }`}
+                      >
+                        {coberturaSeguridad.cubierta
+                          ? `🛡️ ${coberturaSeguridad.enGuardia} en guardia`
+                          : "⚠️ Sin guardia hoy"}
                       </span>
                     )}
 

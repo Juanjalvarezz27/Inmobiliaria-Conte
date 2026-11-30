@@ -15,6 +15,8 @@ import type { EmpleadoItem, RegistroAsistenciaItem } from "../types";
 import {
   type GrupoAsistencia,
   PAGE_SIZE_ASISTENCIA,
+  esPendienteMarcarHoy,
+  getCoberturaSeguridadGrupo,
   getCornerSunConfig,
   getPropiedadBadge,
 } from "./tab-helpers";
@@ -80,7 +82,8 @@ export function PersonalAsistenciaTab({
         const ausentesHoy = grupo.empleados.filter(
           (e) => e.asistenciaHoy?.estado === EstadoAsistencia.FALTA_INJUSTIFICADA
         ).length;
-        const sinMarcar = grupo.empleados.length - registradosHoy;
+        const sinMarcar = grupo.empleados.filter(esPendienteMarcarHoy).length;
+        const coberturaSeguridad = getCoberturaSeguridadGrupo(grupo.empleados);
 
         // Paginación local por Inmueble
         const paginaActualAsis = paginasAsistencia[grupo.id] ?? 1;
@@ -164,6 +167,19 @@ export function PersonalAsistenciaTab({
                     {sinMarcar > 0 && (
                       <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-bold text-[11px] border border-amber-200">
                         {sinMarcar} sin marcar
+                      </span>
+                    )}
+                    {coberturaSeguridad && (
+                      <span
+                        className={`px-2 py-0.5 rounded-md font-bold text-[11px] border ${
+                          coberturaSeguridad.cubierta
+                            ? "bg-blue-50 text-blue-800 border-blue-200/80"
+                            : "bg-rose-50 text-rose-700 border-rose-200/80"
+                        }`}
+                      >
+                        {coberturaSeguridad.cubierta
+                          ? `🛡️ ${coberturaSeguridad.enGuardia} en guardia`
+                          : "⚠️ Sin guardia hoy"}
                       </span>
                     )}
                   </div>
