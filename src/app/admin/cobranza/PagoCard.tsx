@@ -19,10 +19,11 @@ import {
   Check,
   Clock,
 } from "lucide-react";
-import { WhatsAppIcon, getWhatsAppUrl } from "@/lib/formatters";
+import { WhatsAppIcon } from "@/lib/formatters";
 import { EstadoPago } from "@prisma/client";
 import { MESES } from "@/lib/date-utils";
 import type { PagoItem } from "./types";
+import { getPagoWhatsAppUrl } from "./whatsapp-utils";
 
 // Estilo del sol decorativo en esquina según el estado del cobro
 const getPagoCornerSun = (estado: EstadoPago, esPorConfirmar = false) => {
@@ -88,7 +89,6 @@ export function PagoCard({
   const inquilino = pago.contrato.inquilino;
   const unidad = pago.contrato.unidad;
   const saldoPendiente = Math.max(0, pago.montoEsperado - pago.montoPagado);
-  const telLimpio = inquilino.telefono.replace(/[^0-9]/g, "");
 
   // Fecha de vencimiento legible
   const fechaVence = new Date(pago.fechaVencimiento).toLocaleDateString("es-VE", {
@@ -96,16 +96,8 @@ export function PagoCard({
     month: "short",
   });
 
-  // Enlace de WhatsApp directo con mensaje contextual
-  let mensajeWp = "";
-  if (pago.estado === EstadoPago.PAGADO) {
-    mensajeWp = `Hola ${inquilino.nombre}, le saludamos de Inmobiliaria Conté. Le confirmamos que hemos recibido satisfactoriamente su pago de $${pago.montoPagado.toFixed(2)} USD por concepto de arrendamiento del espacio ${unidad.codigo} (${nombreMesActual} ${ano}). ¡Muchas gracias por su puntualidad!`;
-  } else if (pago.estado === EstadoPago.VENCIDO) {
-    mensajeWp = `Hola ${inquilino.nombre}, le saludamos de Inmobiliaria Conté. Le escribimos para recordarle que el pago del canon ($${pago.montoEsperado.toFixed(2)} USD) del espacio ${unidad.codigo} se encuentra vencido desde el día de corte. Agradecemos coordinar la cancelación a la brevedad.`;
-  } else {
-    mensajeWp = `Hola ${inquilino.nombre}, le saludamos de Inmobiliaria Conté. Le recordamos que el canon ($${pago.montoEsperado.toFixed(2)} USD) del espacio ${unidad.codigo} vence próximamente. Quedamos a su orden para recibir el comprobante.`;
-  }
-  const urlWhatsapp = getWhatsAppUrl(inquilino.telefono, mensajeWp);
+  // Enlace de WhatsApp directo con mensaje contextual (descuenta abonos previos)
+  const urlWhatsapp = getPagoWhatsAppUrl(pago, nombreMesActual);
   const esPorConfirmar = Boolean(pago.comprobanteUrl) && pago.estado !== EstadoPago.PAGADO;
   const matchMontoReportado = pago.notas?.match(/\(\$([0-9]+(?:\.[0-9]{1,2})?)\)/);
   const montoReportadoParsed = matchMontoReportado ? parseFloat(matchMontoReportado[1]) : null;

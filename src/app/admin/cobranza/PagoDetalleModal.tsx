@@ -43,6 +43,7 @@ import {
 } from "@/app/admin/propiedades/constants";
 import { EstadoPago, MetodoPago, TipoPersona } from "@prisma/client";
 import type { PagoItem } from "./types";
+import { getPagoWhatsAppUrl } from "./whatsapp-utils";
 import { toast } from "sonner";
 import { rechazarComprobanteReportadoAction, enviarAvisoMoraAction } from "@/lib/actions/cobranza";
 
@@ -167,19 +168,8 @@ export function PagoDetalleModal({
   const diffMs = ahora.getTime() - fechaVenceDate.getTime();
   const diasMora = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
 
-  // Enlace y mensaje contextual de WhatsApp
-  const telLimpio = inquilino.telefono.replace(/[^0-9]/g, "");
-  let mensajeWp = "";
-  if (pago.estado === EstadoPago.PAGADO) {
-    mensajeWp = `Hola ${inquilino.nombre}, le saludamos de Inmobiliaria Conté. Le confirmamos que hemos recibido satisfactoriamente su pago de $${pago.montoPagado.toFixed(2)} USD por concepto del canon de ${nombreMes} ${pago.periodoAno} del espacio ${unidad.codigo} en ${propiedad.nombre}. ¡Muchas gracias por su puntualidad!`;
-  } else if (pago.estado === EstadoPago.VENCIDO) {
-    mensajeWp = `Hola ${inquilino.nombre}, le saludamos de Inmobiliaria Conté. Le escribimos cordialmente para recordarle que el canon de ${nombreMes} ${pago.periodoAno} ($${pago.montoEsperado.toFixed(2)} USD) del espacio ${unidad.codigo} en ${propiedad.nombre} se encuentra vencido desde el ${fechaVence}. Agradecemos gestionar la cancelación a la brevedad y compartir el comprobante.`;
-  } else if (pago.estado === EstadoPago.PARCIAL) {
-    mensajeWp = `Hola ${inquilino.nombre}, le saludamos de Inmobiliaria Conté. Le recordamos que para el canon de ${nombreMes} ${pago.periodoAno} del espacio ${unidad.codigo} en ${propiedad.nombre} mantiene un saldo pendiente de $${saldoPendiente.toFixed(2)} USD. Agradecemos coordinar la cancelación del restante.`;
-  } else {
-    mensajeWp = `Hola ${inquilino.nombre}, le saludamos de Inmobiliaria Conté. Le recordamos que el canon de ${nombreMes} ${pago.periodoAno} ($${pago.montoEsperado.toFixed(2)} USD) del espacio ${unidad.codigo} en ${propiedad.nombre} tiene como fecha de cobro el ${fechaVence}. Quedamos atentos para recibir el comprobante.`;
-  }
-  const urlWhatsapp = `https://wa.me/${telLimpio}?text=${encodeURIComponent(mensajeWp)}`;
+  // Enlace y mensaje contextual de WhatsApp (descuenta abonos previos)
+  const urlWhatsapp = getPagoWhatsAppUrl(pago, nombreMes);
 
   const tipoPropiedadLabel = propiedad.tipo ? TIPO_PROPIEDAD_LABEL[propiedad.tipo] : "Inmueble";
   const tipoUnidadLabel = unidad.tipo ? TIPO_UNIDAD_LABEL[unidad.tipo] : "Espacio Comercial";
