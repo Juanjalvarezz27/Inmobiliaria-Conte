@@ -29,7 +29,7 @@ import { resolverTasaSegunReferencia } from "@/lib/bcv-utils";
 import { comprimirImagen, formatearBytes, PRESETS_COMPRESION } from "@/lib/file-compressor";
 import type { PagoItem } from "./types";
 import { rechazarComprobanteReportadoAction, type RegistrarPagoInput } from "@/lib/actions/cobranza";
-import { METODO_PAGO_CONFIG } from "@/lib/constants/pagos";
+import { METODO_PAGO_CONFIG, esPagoPorConfirmar, extraerUltimoMontoReportado } from "@/lib/constants/pagos";
 import { MESES, formatearFechaISOVenezuela, obtenerFechaHoyVenezuela } from "@/lib/date-utils";
 
 interface PagoFormModalProps {
@@ -57,7 +57,7 @@ function PagoFormContent({
   isLoading = false,
 }: PagoFormContentProps) {
   const saldoRestante = Math.max(0, Number((pago.montoEsperado - pago.montoPagado).toFixed(2)));
-  const esPorConfirmar = Boolean(pago.comprobanteUrl && pago.estado !== EstadoPago.PAGADO);
+  const esPorConfirmar = esPagoPorConfirmar(pago);
   const tasaRefContrato: TasaReferenciaBcv =
     pago.contrato?.tasaReferenciaBcv ?? TasaReferenciaBcv.USD;
   const esTasaEur = tasaRefContrato === TasaReferenciaBcv.EUR;
@@ -65,8 +65,7 @@ function PagoFormContent({
   const etiquetaTasaBcv = esTasaEur ? "Euro BCV (€)" : "Dólar BCV ($)";
 
   // Extraer el monto especifico reportado por el inquilino en las notas si existe
-  const matchMontoReportado = pago.notas?.match(/\(\$([0-9]+(?:\.[0-9]{1,2})?)\)/);
-  const montoReportadoParsed = matchMontoReportado ? parseFloat(matchMontoReportado[1]) : null;
+  const montoReportadoParsed = extraerUltimoMontoReportado(pago.notas);
 
   // Deteccion inicial de moneda: Por defecto Bolivares (VES), salvo pago reportado expresamente en USD
   const monedaInicial: MonedaTransaccion =
@@ -1126,7 +1125,7 @@ export function PagoFormModal({
   if (!pago) return null;
 
   const esAbono = pago.montoPagado > 0;
-  const esPorConfirmar = Boolean(pago.comprobanteUrl && pago.estado !== EstadoPago.PAGADO);
+  const esPorConfirmar = esPagoPorConfirmar(pago);
 
   return (
     <Modal

@@ -60,7 +60,7 @@ interface PagoDetalleModalProps {
   isLoading?: boolean;
 }
 
-import { NOMBRES_METODOS as METODO_LABELS } from "@/lib/constants/pagos";
+import { NOMBRES_METODOS as METODO_LABELS, esPagoPorConfirmar, extraerUltimoMontoReportado } from "@/lib/constants/pagos";
 import { MESES as NOMBRES_MESES } from "@/lib/date-utils";
 
 
@@ -120,9 +120,9 @@ export function PagoDetalleModal({
   const unidad = contrato.unidad;
   const propiedad = unidad.propiedad;
   const saldoPendiente = Math.max(0, pago.montoEsperado - pago.montoPagado);
-  const matchMontoReportado = pago.notas?.match(/\(\$([0-9]+(?:\.[0-9]{1,2})?)\)/);
-  const montoReportadoParsed = matchMontoReportado ? parseFloat(matchMontoReportado[1]) : null;
-  const esAbonoReportado = Boolean(montoReportadoParsed && montoReportadoParsed < saldoPendiente);
+  const esPorConfirmar = esPagoPorConfirmar(pago);
+  const montoReportadoParsed = extraerUltimoMontoReportado(pago.notas);
+  const esAbonoReportado = Boolean(esPorConfirmar && montoReportadoParsed && montoReportadoParsed < saldoPendiente);
   const porcentajeAmortizado = Math.min(
     100,
     Math.round((pago.montoPagado / (pago.montoEsperado || 1)) * 100)
@@ -635,7 +635,7 @@ export function PagoDetalleModal({
         </div>
 
         {/* Aviso de Comprobante Reportado por Inquilino */}
-        {pago.comprobanteUrl && pago.estado !== EstadoPago.PAGADO && (
+        {esPorConfirmar && (
           <div className="p-4 rounded-2xl bg-blue-50/90 border border-blue-200/90 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
@@ -1138,14 +1138,14 @@ export function PagoDetalleModal({
                         onRegistrarNuevo(pago);
                       }}
                       className={`w-full sm:w-auto px-4 h-11 rounded-xl text-xs sm:text-sm font-bold text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer active:translate-y-0.5 ${
-                        Boolean(pago.comprobanteUrl)
+                        esPorConfirmar
                           ? "bg-blue-600 hover:bg-blue-700 border-b-[3px] border-b-blue-800 shadow-[0_2px_8px_rgba(37,99,235,0.35)]"
                           : "bg-[#175E38] hover:bg-[#124b2d] border-b-[3px] border-b-[#0e3a23] shadow-[0_2px_8px_rgba(23,94,56,0.25)]"
                       }`}
                     >
                       <DollarSign className="w-4 h-4" />
                       <span className="truncate">
-                        {Boolean(pago.comprobanteUrl)
+                        {esPorConfirmar
                           ? "Comprobar Pago"
                           : pago.estado === EstadoPago.PARCIAL
                           ? "Abonar Restante"

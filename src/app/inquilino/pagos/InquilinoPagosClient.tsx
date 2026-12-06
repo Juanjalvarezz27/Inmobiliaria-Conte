@@ -37,6 +37,7 @@ import { MESES } from "@/lib/date-utils";
 import type { PagoItem } from "@/app/admin/cobranza/types";
 import type { ResumenFinancieroInquilino } from "@/lib/actions/inquilinoPortal";
 import { resolverTasaSegunReferencia, type TasaBcvResponse } from "@/lib/bcv-utils";
+import { esPagoPorConfirmar } from "@/lib/constants/pagos";
 import { ReportarPagoModal } from "./ReportarPagoModal";
 import { ServiciosSolvenciaModal } from "@/app/admin/cobranza/ServiciosSolvenciaModal";
 import { construirReciboPdf } from "@/app/admin/cobranza/generarReciboPdf";
@@ -229,7 +230,7 @@ export function InquilinoPagosClient({
     };
 
     pagos.forEach((p) => {
-      const enVerificacion = p.estado !== "PAGADO" && Boolean(p.comprobanteUrl);
+      const enVerificacion = esPagoPorConfirmar(p);
       if (p.estado === "PAGADO") conteos.PAGADO++;
       else if (enVerificacion) conteos.EN_VERIFICACION++;
       else if (p.estado === "VENCIDO") conteos.VENCIDO++;
@@ -301,8 +302,8 @@ export function InquilinoPagosClient({
   // Filtrado reactivo de cuotas
   const pagosFiltrados = useMemo(() => {
     return pagos.filter((p) => {
-      // Estado derivado: si tiene comprobante y no está PAGADO => EN_VERIFICACION
-      const enVerificacion = p.estado !== "PAGADO" && Boolean(p.comprobanteUrl);
+      // Estado derivado: si tiene comprobante pendiente y no está PAGADO => EN_VERIFICACION
+      const enVerificacion = esPagoPorConfirmar(p);
 
       if (filtroEstado === "PAGADO" && p.estado !== "PAGADO") return false;
       if (
@@ -378,7 +379,7 @@ export function InquilinoPagosClient({
       const pendiente = Math.max(0, pago.montoEsperado - pago.montoPagado);
       grupo.totalPendienteUSD += pendiente;
       if (pago.estado === "VENCIDO") grupo.tieneMora = true;
-      if (pago.estado !== "PAGADO" && Boolean(pago.comprobanteUrl)) grupo.tieneVerificacion = true;
+      if (esPagoPorConfirmar(pago)) grupo.tieneVerificacion = true;
     });
 
     const lista = Array.from(mapa.values());
@@ -886,7 +887,7 @@ export function InquilinoPagosClient({
                           const saldoPendiente = Math.max(0, pago.montoEsperado - pago.montoPagado);
 
                           // Estado Derivado
-                          const esEnVerificacion = pago.estado !== "PAGADO" && Boolean(pago.comprobanteUrl);
+                          const esEnVerificacion = esPagoPorConfirmar(pago);
                           const esPagado = pago.estado === "PAGADO";
                           const esParcial =
                             (pago.estado === "PARCIAL" ||

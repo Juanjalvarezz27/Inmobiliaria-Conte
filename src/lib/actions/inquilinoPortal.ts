@@ -5,7 +5,7 @@ import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { MetodoPago, MonedaTransaccion, TasaReferenciaBcv } from "@prisma/client";
+import { EstadoPago, MetodoPago, MonedaTransaccion, TasaReferenciaBcv } from "@prisma/client";
 import type { PagoItem } from "@/app/admin/cobranza/types";
 import { getTasaBcvOficial, getTasaBcvPorFecha, type TasaBcvResponse } from "@/lib/bcv";
 import { getPartesFechaVenezuela } from "@/lib/date-utils";
@@ -722,7 +722,12 @@ export async function getInquilinoPagosDataAction(): Promise<{
           fechaPago: p.fechaPago ? p.fechaPago.toISOString() : null,
           metodoPago: p.metodoPago,
           referencia: p.referencia,
-          comprobanteUrl: p.comprobanteUrl,
+          comprobanteUrl:
+            p.estado !== EstadoPago.PAGADO &&
+            p.comprobanteUrl &&
+            p.transacciones.some((t) => t.comprobanteUrl === p.comprobanteUrl)
+              ? null
+              : p.comprobanteUrl,
           estado: p.estado,
           notas: p.notas,
           luzSolvente: Boolean(p.luzSolvente),

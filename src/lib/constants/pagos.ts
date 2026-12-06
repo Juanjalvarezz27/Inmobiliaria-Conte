@@ -1,4 +1,4 @@
-import { MetodoPago } from "@prisma/client";
+import { EstadoPago, MetodoPago } from "@prisma/client";
 
 export const METODO_PAGO_CONFIG: Record<
   MetodoPago,
@@ -41,3 +41,32 @@ export const OPCIONES_METODO_PAGO = [
   { value: MetodoPago.ZELLE, label: "Zelle" },
   { value: MetodoPago.OTRO, label: "Otro Método" },
 ];
+
+/**
+ * Determina si un cobro tiene un comprobante reportado pendiente por confirmar.
+ * Excluye cobros ya liquidados o comprobantes cuyo URL ya fue asentado en una transacción del libro mayor.
+ */
+export function esPagoPorConfirmar(pago: {
+  estado: EstadoPago | string;
+  comprobanteUrl?: string | null;
+  transacciones?: Array<{ comprobanteUrl?: string | null }>;
+}): boolean {
+  if (!pago.comprobanteUrl || pago.estado === EstadoPago.PAGADO) {
+    return false;
+  }
+  if (pago.transacciones?.some((t) => t.comprobanteUrl === pago.comprobanteUrl)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Extrae el monto en USD del último reporte registrado en las notas del cobro.
+ */
+export function extraerUltimoMontoReportado(notas?: string | null): number | null {
+  if (!notas) return null;
+  const matches = [...notas.matchAll(/\(\$([0-9]+(?:\.[0-9]{1,2})?)\)/g)];
+  if (matches.length === 0) return null;
+  const ultimo = parseFloat(matches[matches.length - 1][1]);
+  return Number.isFinite(ultimo) ? ultimo : null;
+}

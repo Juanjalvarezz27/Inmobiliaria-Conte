@@ -45,20 +45,26 @@ export async function getNavbarBadgesAction(): Promise<NavbarBadges> {
       const ahora = new Date();
 
       const [
-        comprobantesPorConciliar,
+        comprobantesPorConciliarRows,
         morososCobranza,
         ticketsSinAsignar,
         ticketsUrgentes,
         tareasAtrasadas,
         seguridadCritica,
       ] = await Promise.all([
-        // 1. Cobranza: Comprobantes reportados con capture por conciliar
-        prisma.pago.count({
-          where: {
-            estado: { not: EstadoPago.PAGADO },
-            comprobanteUrl: { not: null },
-          },
-        }),
+        // 1. Cobranza: Comprobantes reportados con capture por conciliar (excluye abonos ya asentados)
+        prisma.$queryRaw<Array<{ count: number }>>`
+          SELECT COUNT(*)::int AS count
+          FROM pagos p
+          WHERE p.estado != 'PAGADO'
+            AND p."comprobanteUrl" IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM transacciones_pago tp
+              WHERE tp."pagoId" = p.id
+                AND tp."comprobanteUrl" = p."comprobanteUrl"
+            )
+        `,
         // 2. Cobranza: Cuotas vencidas en mora del mes o historicas
         prisma.pago.count({
           where: {
@@ -99,6 +105,7 @@ export async function getNavbarBadgesAction(): Promise<NavbarBadges> {
         }),
       ]);
 
+      const comprobantesPorConciliar = comprobantesPorConciliarRows[0]?.count ?? 0;
       const totalCobranza = comprobantesPorConciliar + morososCobranza;
       const totalMantenimiento = ticketsSinAsignar + ticketsUrgentes;
       const totalAlertas =

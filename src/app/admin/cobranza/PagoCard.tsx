@@ -24,6 +24,7 @@ import { EstadoPago } from "@prisma/client";
 import { MESES } from "@/lib/date-utils";
 import type { PagoItem } from "./types";
 import { getPagoWhatsAppUrl } from "./whatsapp-utils";
+import { esPagoPorConfirmar, extraerUltimoMontoReportado } from "@/lib/constants/pagos";
 
 // Estilo del sol decorativo en esquina según el estado del cobro
 const getPagoCornerSun = (estado: EstadoPago, esPorConfirmar = false) => {
@@ -98,9 +99,8 @@ export function PagoCard({
 
   // Enlace de WhatsApp directo con mensaje contextual (descuenta abonos previos)
   const urlWhatsapp = getPagoWhatsAppUrl(pago, nombreMesActual);
-  const esPorConfirmar = Boolean(pago.comprobanteUrl) && pago.estado !== EstadoPago.PAGADO;
-  const matchMontoReportado = pago.notas?.match(/\(\$([0-9]+(?:\.[0-9]{1,2})?)\)/);
-  const montoReportadoParsed = matchMontoReportado ? parseFloat(matchMontoReportado[1]) : null;
+  const esPorConfirmar = esPagoPorConfirmar(pago);
+  const montoReportadoParsed = extraerUltimoMontoReportado(pago.notas);
   const esAbonoReportado = Boolean(
     esPorConfirmar && montoReportadoParsed && montoReportadoParsed < saldoPendiente
   );

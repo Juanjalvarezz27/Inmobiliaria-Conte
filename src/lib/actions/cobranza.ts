@@ -244,6 +244,25 @@ function serializePagoItem(
 }
 
 /**
+ * Limpia encabezados `Pago` no liquidados cuyo `comprobanteUrl` ya corresponde a un abono
+ * asentado en `transacciones_pago`, evitando que reaparezcan como "Por Confirmar".
+ */
+async function sanearComprobantesYaAsentados(): Promise<number> {
+  return await prisma.$executeRaw`
+    UPDATE pagos p
+    SET "comprobanteUrl" = NULL
+    WHERE p.estado != 'PAGADO'
+      AND p."comprobanteUrl" IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM transacciones_pago tp
+        WHERE tp."pagoId" = p.id
+          AND tp."comprobanteUrl" = p."comprobanteUrl"
+      )
+  `;
+}
+
+/**
  * Sincroniza bajo demanda las cuotas del mes y actualiza estados vencidos
  */
 export async function sincronizarCuotasMes(mes: number, ano: number) {
@@ -746,6 +765,75 @@ export async function getPagosCobranza({
       }
     }
 
+    // Saneamiento automático de comprobantes parciales ya asentados en el Libro Mayor
+    if (cantidadPorConfirmarGlobal > 0) {
+      const saneados = await sanearComprobantesYaAsentados();
+      if (saneados > 0) {
+        if (estado === "POR_CONFIRMAR") {
+          [
+            totalRegistros,
+            registros,
+            cantidadPorConfirmarMes,
+            cantidadPorConfirmarGlobal,
+          ] = await Promise.all([
+            prisma.pago.count({ where }),
+            prisma.pago.findMany({
+              where,
+              select: PAGO_LIST_SELECT,
+              orderBy: [
+                { periodoAno: "desc" },
+                { periodoMes: "desc" },
+                { estado: "asc" },
+              ],
+              skip,
+              take: PAGE_SIZE,
+            }),
+            prisma.pago.count({
+              where: {
+                periodoMes: mes,
+                periodoAno: ano,
+                estado: { not: EstadoPago.PAGADO },
+                comprobanteUrl: { not: null },
+              },
+            }),
+            prisma.pago.count({
+              where: {
+                estado: { not: EstadoPago.PAGADO },
+                comprobanteUrl: { not: null },
+              },
+            }),
+          ]);
+        } else {
+          registros = registros.map((r) => {
+            if (
+              r.estado !== EstadoPago.PAGADO &&
+              r.comprobanteUrl &&
+              r.transacciones.some((t) => t.comprobanteUrl === r.comprobanteUrl)
+            ) {
+              return { ...r, comprobanteUrl: null };
+            }
+            return r;
+          });
+          [cantidadPorConfirmarMes, cantidadPorConfirmarGlobal] = await Promise.all([
+            prisma.pago.count({
+              where: {
+                periodoMes: mes,
+                periodoAno: ano,
+                estado: { not: EstadoPago.PAGADO },
+                comprobanteUrl: { not: null },
+              },
+            }),
+            prisma.pago.count({
+              where: {
+                estado: { not: EstadoPago.PAGADO },
+                comprobanteUrl: { not: null },
+              },
+            }),
+          ]);
+        }
+      }
+    }
+
     const totalPaginas = Math.max(1, Math.ceil(totalRegistros / PAGE_SIZE));
     const paginaActual = Math.max(1, Math.min(pagina, totalPaginas));
 
@@ -1055,7 +1143,12 @@ export async function registrarPago(input: RegistrarPagoInput) {
         nuevoEstado = ahora > pagoActual.fechaVencimiento ? EstadoPago.VENCIDO : EstadoPago.PENDIENTE;
       }
 
-      // 4. Actualizar el encabezado del canon con los datos consolidados
+      // 4. Actualizar el encabezado del canon con los datos consolidados.
+      // Solo conservamos comprobanteUrl en el encabezado cuando la cuota queda PAGADA;
+      // en abonos PARCIALes el voucher ya quedó guardado en TransaccionPago y el encabezado
+      // debe quedar libre para no seguir marcando la cuota como "Por Confirmar".
+      const comprobanteLimpio =
+        comprobanteUrl && comprobanteUrl.trim() !== "" ? comprobanteUrl.trim() : null;
       const pagoActualizadoTx = await tx.pago.update({
         where: { id: pagoId },
         data: {
@@ -1070,7 +1163,7 @@ export async function registrarPago(input: RegistrarPagoInput) {
           fechaPago: fechaPagoDate,
           metodoPago,
           referencia: referencia ? referencia.trim() : null,
-          comprobanteUrl: comprobanteUrl && comprobanteUrl.trim() !== "" ? comprobanteUrl.trim() : null,
+          comprobanteUrl: nuevoEstado === EstadoPago.PAGADO ? comprobanteLimpio : null,
           notas: notas ? notas.trim() : null,
           estado: nuevoEstado,
         },
@@ -1245,7 +1338,10 @@ export async function eliminarTransaccionPago(transaccionId: string) {
           fechaPago: ultimaTransaccion ? ultimaTransaccion.fechaPago : null,
           metodoPago: ultimaTransaccion ? ultimaTransaccion.metodoPago : null,
           referencia: ultimaTransaccion ? ultimaTransaccion.referencia : null,
-          comprobanteUrl: ultimaTransaccion ? ultimaTransaccion.comprobanteUrl : null,
+          comprobanteUrl:
+            nuevoEstado === EstadoPago.PAGADO && ultimaTransaccion
+              ? ultimaTransaccion.comprobanteUrl
+              : null,
           tasaBcv: ultimaTransaccion ? ultimaTransaccion.tasaBcv : null,
           tasaReferenciaUsada: ultimaTransaccion ? ultimaTransaccion.tasaReferenciaUsada : null,
           tasaDolarBcvDia: ultimaTransaccion ? ultimaTransaccion.tasaDolarBcvDia : null,
@@ -1369,6 +1465,23 @@ export async function getPagoDetalle(pagoId: string) {
 
     if (!pago) {
       return { success: false, error: "Registro de cobro no encontrado" };
+    }
+
+    // Sanear encabezado si el comprobante ya fue asentado en el Libro Mayor y sigue en estado parcial
+    if (
+      pago.estado !== EstadoPago.PAGADO &&
+      pago.comprobanteUrl &&
+      pago.transacciones.some((t) => t.comprobanteUrl === pago.comprobanteUrl)
+    ) {
+      await prisma.pago.updateMany({
+        where: {
+          id: pago.id,
+          comprobanteUrl: pago.comprobanteUrl,
+          estado: { not: EstadoPago.PAGADO },
+        },
+        data: { comprobanteUrl: null },
+      });
+      pago.comprobanteUrl = null;
     }
 
     // Fase 24: Detectar si el contrato tiene cánones anteriores pendientes (Imputación correlativa)

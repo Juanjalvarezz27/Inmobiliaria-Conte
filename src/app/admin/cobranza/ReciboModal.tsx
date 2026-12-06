@@ -179,6 +179,13 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
   };
 
   // Mensaje y enlaces de compartición
+  const comprobanteReciboUrl =
+    pago.comprobanteUrl ||
+    pago.transacciones
+      ?.slice()
+      .reverse()
+      .find((t) => t.comprobanteUrl)?.comprobanteUrl ||
+    null;
   const telLimpio = inquilino.telefono ? inquilino.telefono.replace(/[^0-9]/g, "") : "";
   const mensajeCompartir = `Estimado(a) ${inquilino.nombre}, le saludamos de Inmobiliaria Conté C.A.\n\nLe compartimos su Nota de Entrega oficial (${numeroReciboPreliminar}) por un monto de $${pago.montoPagado.toFixed(2)} USD correspondiente al período ${periodoTexto} del espacio ${unidad.codigo} (${propiedad.nombre}).\n\nMétodo: ${pago.metodoPago ? METODO_LABELS[pago.metodoPago] : "Efectivo"}${pago.referencia ? ` (Ref: #${pago.referencia})` : ""}.\nEstado: ${esSolvente ? "SOLVENTE" : "ABONO PARCIAL"}.\n\n¡Muchas gracias por su puntualidad!`;
 
@@ -696,7 +703,7 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
                 </div>
 
                 {/* Tarjeta 3: Comprobante / Soporte Bancario Adjunto (Banda Horizontal Dedicada) */}
-                {pago.comprobanteUrl && (
+                {comprobanteReciboUrl && (
                   <div className="bg-slate-50/90 border border-slate-200/90 rounded-xl sm:rounded-2xl p-3 sm:p-3.5 flex items-center justify-between gap-3 shadow-2xs">
                     <div className="flex items-center gap-3 min-w-0">
                       <div
@@ -706,7 +713,7 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={pago.comprobanteUrl}
+                          src={comprobanteReciboUrl}
                           alt="Comprobante de pago subido"
                           crossOrigin="anonymous"
                           referrerPolicy="no-referrer"
@@ -926,11 +933,11 @@ export function ReciboModal({ isOpen, onClose, pago }: ReciboModalProps) {
       </Modal>
 
       {/* Visor de Comprobante Bancario Adjunto */}
-      {pago.comprobanteUrl && (
+      {comprobanteReciboUrl && (
         <ImageViewerModal
           isOpen={visorImagenAbierto}
           onClose={() => setVisorImagenAbierto(false)}
-          images={[pago.comprobanteUrl]}
+          images={[comprobanteReciboUrl]}
           initialIndex={0}
           title={`Soporte Bancario • ${numeroReciboPreliminar}`}
           subtitle={`${propiedad.nombre} · ${unidad.codigo} · $${pago.montoPagado.toFixed(2)} USD`}
