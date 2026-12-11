@@ -1,13 +1,6 @@
-import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 
-export default async function HomePage() {
-  const session = await auth();
-
-  // Redirección inteligente según estado de autenticación
-  if (session?.user) {
-    redirect("/home/dashboard");
-  }
-
+// El proxy de NextAuth redirige al dashboard según rol cuando hay sesión activa
+export default function HomePage() {
   redirect("/home/login");
 }

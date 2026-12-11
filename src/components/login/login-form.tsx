@@ -1,29 +1,17 @@
 "use client";
 
-import { useActionState, useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
-import { loginAction, type LoginState } from "@/lib/actions/auth-actions";
+import { signIn } from "next-auth/react";
 import { notify } from "@/lib/notifications";
 
 export function LoginForm() {
-  const [state, formAction, isPending] = useActionState<LoginState, FormData>(
-    loginAction,
-    null
-  );
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isPending, setIsPending] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-
-  // Notificación reactiva con título y causa ante errores de autenticación
-  useEffect(() => {
-    if (state?.error) {
-      if (typeof window !== "undefined") {
-        sessionStorage.removeItem("just_logged_in");
-      }
-      notify.error("Error al iniciar sesión", state.error);
-    }
-  }, [state?.error]);
 
   // Notificación reactiva ante estado de sesión, redirecciones protegidas o errores en URL
   useEffect(() => {
@@ -78,17 +66,54 @@ export function LoginForm() {
     }
   }, []);
 
-  const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleFormSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+
     if (!email.trim() || !password.trim()) {
-      e.preventDefault();
       notify.warning(
         "Campos incompletos",
         "Por favor ingresa tanto tu correo electrónico como tu contraseña antes de continuar."
       );
       return;
     }
+
+    setErrorMsg(null);
+    setIsPending(true);
     if (typeof window !== "undefined") {
       sessionStorage.setItem("just_logged_in", "true");
+    }
+
+    try {
+      const res = await signIn("credentials", {
+        email: email.trim().toLowerCase(),
+        password,
+        redirect: false,
+      });
+
+      if (res?.error) {
+        if (typeof window !== "undefined") {
+          sessionStorage.removeItem("just_logged_in");
+        }
+        const msg =
+          res.error === "CredentialsSignin"
+            ? "Credenciales inválidas. Verifica tu correo y contraseña."
+            : "Error en el servidor de autenticación. Intenta nuevamente.";
+        setErrorMsg(msg);
+        notify.error("Error al iniciar sesión", msg);
+        setIsPending(false);
+        return;
+      }
+
+      // Navegación completa para que el proxy redirija al dashboard según el rol del nuevo JWT
+      window.location.assign("/home/dashboard");
+    } catch {
+      if (typeof window !== "undefined") {
+        sessionStorage.removeItem("just_logged_in");
+      }
+      const msg = "Error en el servidor de autenticación. Intenta nuevamente.";
+      setErrorMsg(msg);
+      notify.error("Error al iniciar sesión", msg);
+      setIsPending(false);
     }
   };
 
@@ -115,7 +140,7 @@ export function LoginForm() {
       </div>
 
       {/* Mensaje de error si falla la autenticación */}
-      {state?.error && (
+      {errorMsg && (
         <div className="mb-6 p-3.5 rounded-lg bg-red-50 border border-red-200 flex items-start gap-2.5">
           <svg
             className="w-5 h-5 text-red-600 shrink-0 mt-0.5"
@@ -130,13 +155,12 @@ export function LoginForm() {
               d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
             />
           </svg>
-          <p className="text-xs font-medium text-red-700">{state.error}</p>
+          <p className="text-xs font-medium text-red-700">{errorMsg}</p>
         </div>
       )}
 
       {/* Formulario */}
       <form
-        action={formAction}
         onSubmit={handleFormSubmit}
         className="space-y-4"
         suppressHydrationWarning

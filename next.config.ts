@@ -4,13 +4,28 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Paquetes externos de servidor para evitar que Turbopack intente empaquetar binarios de Prisma
   serverExternalPackages: ["@prisma/client", "bcryptjs"],
-  // Exclusión de motores y binarios no utilizados para reducir el tamaño de las Serverless Functions en Vercel
+  // Exclusión de motores, runtimes WASM/Edge/Binary y tipos no utilizados en Serverless Functions
   outputFileTracingExcludes: {
     "*": [
       "node_modules/@prisma/engines/**/*",
       "node_modules/prisma/**/*",
       "node_modules/@prisma/client/runtime/*.sqlite.*",
       "node_modules/@prisma/client/runtime/*.mysql.*",
+      "node_modules/@prisma/client/runtime/*.wasm",
+      "node_modules/@prisma/client/runtime/query_engine_bg.*",
+      "node_modules/@prisma/client/runtime/query_compiler_bg.*",
+      "node_modules/@prisma/client/runtime/binary.*",
+      "node_modules/@prisma/client/runtime/edge*",
+      "node_modules/@prisma/client/runtime/wasm*",
+      "node_modules/@prisma/client/runtime/react-native*",
+      "node_modules/@prisma/client/runtime/client.*",
+      "node_modules/@prisma/client/runtime/*.d.ts",
+      "node_modules/@prisma/client/runtime/*.d.mts",
+      "node_modules/.prisma/client/edge.*",
+      "node_modules/.prisma/client/wasm.*",
+      "node_modules/.prisma/client/client.*",
+      "node_modules/.prisma/client/*.d.ts",
+      "node_modules/.prisma/client/*.tmp*",
     ],
   },
   // Orígenes permitidos en desarrollo para acceso desde red local Wi-Fi
