@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -39,14 +40,20 @@ interface Props {
 }
 
 export function EmpleadoDashboardClient({ initialData }: Props) {
+  const router = useRouter();
   const [data, setData] = useState<PortalEmpleadoData>(initialData);
   const [isPunching, setIsPunching] = useState(false);
   const [modalRelevoAbierto, setModalRelevoAbierto] = useState(false);
   const [modalExternoAbierto, setModalExternoAbierto] = useState(false);
   const [posicionPendiente, setPosicionPendiente] = useState<{ lat: number; lon: number; dist: number } | null>(null);
 
+  // Sincronizar estado local cuando el servidor revalida tras un marcaje
+  useEffect(() => {
+    setData(initialData);
+  }, [initialData]);
+
   const { empleado, asistenciaHoy, tareas, metricas, compañerosSeguridad } = data;
-  const esSeguridad = empleado.cargo === CargoEmpleado.SEGURIDAD || asistenciaHoy?.esGuardia24h;
+  const esSeguridad = empleado.cargo === CargoEmpleado.SEGURIDAD;
 
   const cargoInfo = CARGO_CONFIG[empleado.cargo] || {
     label: empleado.cargoPersonalizado || empleado.cargo,
@@ -63,7 +70,17 @@ export function EmpleadoDashboardClient({ initialData }: Props) {
       if (res.success) {
         toast.success(res.message);
         const ahora = new Date().toISOString();
-        if (res.tipo === "ENTRADA") {
+
+        if (res.registro) {
+          setData((prev) => ({
+            ...prev,
+            asistenciaHoy: res.registro!,
+            metricas:
+              res.tipo === "ENTRADA"
+                ? { ...prev.metricas, asistenciasMes: prev.metricas.asistenciasMes + 1 }
+                : prev.metricas,
+          }));
+        } else if (res.tipo === "ENTRADA") {
           setData((prev) => ({
             ...prev,
             asistenciaHoy: {
@@ -100,6 +117,8 @@ export function EmpleadoDashboardClient({ initialData }: Props) {
               : null,
           }));
         }
+
+        router.refresh();
         return true;
       } else {
         toast.error(res.error || "No se pudo registrar la marcación.");
@@ -522,10 +541,31 @@ export function EmpleadoDashboardClient({ initialData }: Props) {
                 </div>
               </div>
 
-              <div className="h-10 px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-[#175E38] font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 shadow-2xs">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Jornada Finalizada</span>
-              </div>
+              {esSeguridad ? (
+                <button
+                  type="button"
+                  onClick={handleBotonEntradaClick}
+                  disabled={isPunching}
+                  className="h-11 px-6 rounded-xl font-heading font-black text-xs text-white bg-gradient-to-r from-[#175E38] to-[#124b2d] hover:from-[#124b2d] hover:to-[#0e3a23] border-b-[3px] border-b-[#0e3a23] active:translate-y-0.5 transition-all shadow-[0_2px_8px_rgba(23,94,56,0.25)] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {isPunching ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Registrando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <LogIn className="w-4 h-4 stroke-[2.5]" />
+                      <span>Iniciar Nueva Guardia (24h)</span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                <div className="h-10 px-4 rounded-xl bg-emerald-50 border border-emerald-200 text-[#175E38] font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 shadow-2xs">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Jornada Finalizada</span>
+                </div>
+              )}
             </div>
           )}
         </div>

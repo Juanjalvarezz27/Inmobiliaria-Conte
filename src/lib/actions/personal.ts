@@ -75,8 +75,8 @@ export async function cerrarJornadasIncompletasEmpleado(empleadoId: string): Pro
     }
 
     const esSeguridad = emp.cargo === CargoEmpleado.SEGURIDAD;
-    // Para seguridad, la tolerancia es de 30 horas continuas desde el inicio del turno
-    const limiteSeguridad = new Date(ahora.getTime() - 30 * 60 * 60 * 1000);
+    // Para seguridad, la tolerancia es de 48 horas continuas desde el inicio del turno
+    const limiteSeguridad = new Date(ahora.getTime() - 48 * 60 * 60 * 1000);
 
     const whereClause = esSeguridad
       ? {
@@ -92,18 +92,38 @@ export async function cerrarJornadasIncompletasEmpleado(empleadoId: string): Pro
           estado: { in: [EstadoAsistencia.PRESENTE, EstadoAsistencia.RETARDO] },
         };
 
-    const res = await prisma.registroAsistencia.updateMany({
+    const pendientes = await prisma.registroAsistencia.findMany({
       where: whereClause,
-      data: {
-        horaSalida: esSeguridad ? new Date(limiteSeguridad.getTime() + 24 * 60 * 60 * 1000) : new Date(inicioHoy.getTime() - 1000),
-        ubicacionSalida: "Cierre Automático",
-        observaciones: esSeguridad
-          ? "Salida no registrada por el vigilante tras 30 horas. Cierre automático de guardia."
-          : "Salida no registrada por el trabajador. Cierre automático por inicio de nuevo turno.",
-      },
+      select: { id: true, horaEntrada: true, observaciones: true },
     });
 
-    return res.count;
+    if (pendientes.length === 0) {
+      return 0;
+    }
+
+    const notaCierre = esSeguridad
+      ? "Salida no registrada por el vigilante tras 48 horas. Cierre automático de guardia."
+      : "Salida no registrada por el trabajador. Cierre automático por inicio de nuevo turno.";
+
+    await prisma.$transaction(
+      pendientes.map((reg) => {
+        const horaSalidaCalculada = esSeguridad
+          ? new Date(reg.horaEntrada.getTime() + 24 * 60 * 60 * 1000)
+          : getRangosDiaVenezuela(reg.horaEntrada).finDia;
+        const obsFinal = reg.observaciones ? `${reg.observaciones} | ${notaCierre}` : notaCierre;
+
+        return prisma.registroAsistencia.update({
+          where: { id: reg.id },
+          data: {
+            horaSalida: horaSalidaCalculada,
+            ubicacionSalida: "Cierre Automático",
+            observaciones: obsFinal,
+          },
+        });
+      })
+    );
+
+    return pendientes.length;
   } catch (error) {
     console.error("Error en cerrarJornadasIncompletasEmpleado:", error);
     return 0;
@@ -111,7 +131,7 @@ export async function cerrarJornadasIncompletasEmpleado(empleadoId: string): Pro
 }
 
 // Cierre masivo atómico para jornadas pasadas olvidadas
-// Excluye guardias activas de seguridad que tengan menos de 30 horas de servicio continuo
+// Excluye guardias activas de seguridad que tengan menos de 48 horas de servicio continuo
 export async function cerrarJornadasIncompletasPasadas(): Promise<{ cerradas: number }> {
   const authCheck = await requireAdminSession();
   if (!authCheck.ok) return { cerradas: 0 };
@@ -119,43 +139,59 @@ export async function cerrarJornadasIncompletasPasadas(): Promise<{ cerradas: nu
   try {
     const ahora = new Date();
     const { inicioDia: inicioHoy } = getRangosDiaVenezuela(ahora);
-    const limiteSeguridad = new Date(ahora.getTime() - 30 * 60 * 60 * 1000);
+    const limiteSeguridad = new Date(ahora.getTime() - 48 * 60 * 60 * 1000);
 
-    // 1. Cerrar turnos regulares de personal NO seguridad (conserjes, técnicos, etc.) antes de medianoche VET
-    const resRegulares = await prisma.registroAsistencia.updateMany({
-      where: {
-        horaSalida: null,
-        fecha: { lt: inicioHoy },
-        estado: { in: [EstadoAsistencia.PRESENTE, EstadoAsistencia.RETARDO] },
-        empleado: {
-          cargo: { not: CargoEmpleado.SEGURIDAD },
+    const [pendientesRegulares, pendientesSeguridad] = await Promise.all([
+      prisma.registroAsistencia.findMany({
+        where: {
+          horaSalida: null,
+          fecha: { lt: inicioHoy },
+          estado: { in: [EstadoAsistencia.PRESENTE, EstadoAsistencia.RETARDO] },
+          empleado: { cargo: { not: CargoEmpleado.SEGURIDAD } },
         },
-      },
-      data: {
-        horaSalida: new Date(inicioHoy.getTime() - 1000),
-        ubicacionSalida: "Cierre Automático",
-        observaciones: "Salida no registrada por el trabajador. Cierre automático de jornada regular.",
-      },
-    });
-
-    // 2. Cerrar guardias de SEGURIDAD que excedan el límite de 30 horas de servicio sin marcaje de relevo
-    const resSeguridad = await prisma.registroAsistencia.updateMany({
-      where: {
-        horaSalida: null,
-        horaEntrada: { lt: limiteSeguridad },
-        estado: { in: [EstadoAsistencia.PRESENTE, EstadoAsistencia.RETARDO] },
-        empleado: {
-          cargo: CargoEmpleado.SEGURIDAD,
+        select: { id: true, horaEntrada: true, observaciones: true },
+      }),
+      prisma.registroAsistencia.findMany({
+        where: {
+          horaSalida: null,
+          horaEntrada: { lt: limiteSeguridad },
+          estado: { in: [EstadoAsistencia.PRESENTE, EstadoAsistencia.RETARDO] },
+          empleado: { cargo: CargoEmpleado.SEGURIDAD },
         },
-      },
-      data: {
-        horaSalida: new Date(limiteSeguridad.getTime() + 24 * 60 * 60 * 1000),
-        ubicacionSalida: "Cierre Automático",
-        observaciones: "Guardia no entregada tras 30 horas. Cierre automático por exceso de turno.",
-      },
-    });
+        select: { id: true, horaEntrada: true, observaciones: true },
+      }),
+    ]);
 
-    return { cerradas: resRegulares.count + resSeguridad.count };
+    const updates = [
+      ...pendientesRegulares.map((reg) => {
+        const nota = "Salida no registrada por el trabajador. Cierre automático de jornada regular.";
+        return prisma.registroAsistencia.update({
+          where: { id: reg.id },
+          data: {
+            horaSalida: getRangosDiaVenezuela(reg.horaEntrada).finDia,
+            ubicacionSalida: "Cierre Automático",
+            observaciones: reg.observaciones ? `${reg.observaciones} | ${nota}` : nota,
+          },
+        });
+      }),
+      ...pendientesSeguridad.map((reg) => {
+        const nota = "Guardia no entregada tras 48 horas. Cierre automático por exceso de turno.";
+        return prisma.registroAsistencia.update({
+          where: { id: reg.id },
+          data: {
+            horaSalida: new Date(reg.horaEntrada.getTime() + 24 * 60 * 60 * 1000),
+            ubicacionSalida: "Cierre Automático",
+            observaciones: reg.observaciones ? `${reg.observaciones} | ${nota}` : nota,
+          },
+        });
+      }),
+    ];
+
+    if (updates.length > 0) {
+      await prisma.$transaction(updates);
+    }
+
+    return { cerradas: updates.length };
   } catch (error) {
     console.error("Error en cerrarJornadasIncompletasPasadas:", error);
     return { cerradas: 0 };

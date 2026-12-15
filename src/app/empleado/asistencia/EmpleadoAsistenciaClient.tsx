@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import {
   Clock,
   LogIn,
@@ -57,6 +58,7 @@ export function EmpleadoAsistenciaClient({
   compañerosSeguridad = [],
   cargo,
 }: Props) {
+  const router = useRouter();
   const [asistenciaHoy, setAsistenciaHoy] = useState(initialAsistenciaHoy);
   const [historial, setHistorial] = useState(initialHistorial);
   const [isPunching, setIsPunching] = useState(false);
@@ -67,7 +69,16 @@ export function EmpleadoAsistenciaClient({
   const [paginaActual, setPaginaActual] = useState(1);
   const ITEMS_POR_PAGINA = 6;
 
-  const esSeguridad = cargo === CargoEmpleado.SEGURIDAD || asistenciaHoy?.esGuardia24h;
+  // Sincronizar estado local cuando el servidor revalida tras un marcaje
+  useEffect(() => {
+    setAsistenciaHoy(initialAsistenciaHoy);
+  }, [initialAsistenciaHoy]);
+
+  useEffect(() => {
+    setHistorial(initialHistorial);
+  }, [initialHistorial]);
+
+  const esSeguridad = cargo === CargoEmpleado.SEGURIDAD;
 
   const totalPaginas = Math.ceil(historial.length / ITEMS_POR_PAGINA) || 1;
   const indiceInicio = (paginaActual - 1) * ITEMS_POR_PAGINA;
@@ -83,7 +94,34 @@ export function EmpleadoAsistenciaClient({
         toast.success(res.message);
         const ahora = new Date().toISOString();
 
-        if (res.tipo === "ENTRADA") {
+        if (res.registro) {
+          setAsistenciaHoy(res.registro);
+          const itemHistorial: RegistroAsistenciaItem = {
+            id: res.registro.id,
+            empleadoId: "me",
+            fecha: res.registro.fecha,
+            horaEntrada: res.registro.horaEntrada,
+            horaSalida: res.registro.horaSalida,
+            estado: res.registro.estado,
+            ubicacionEntrada: res.registro.ubicacionEntrada,
+            ubicacionSalida: res.registro.ubicacionSalida,
+            latitudEntrada: res.registro.latitudEntrada,
+            longitudEntrada: res.registro.longitudEntrada,
+            distanciaMetros: res.registro.distanciaMetros,
+            esMarcajeExterno: res.registro.esMarcajeExterno,
+            motivoExterno: res.registro.motivoExterno,
+            observaciones: res.registro.observaciones,
+            createdAt: res.registro.fecha,
+          };
+
+          setHistorial((prev) => {
+            const idx = prev.findIndex((r) => r.id === itemHistorial.id);
+            if (idx >= 0) {
+              return prev.map((r, i) => (i === idx ? itemHistorial : r));
+            }
+            return [itemHistorial, ...prev];
+          });
+        } else if (res.tipo === "ENTRADA") {
           const nuevoRegistro: RegistroAsistenciaItem = {
             id: "temp-" + Date.now(),
             empleadoId: "me",
@@ -140,6 +178,8 @@ export function EmpleadoAsistenciaClient({
             )
           );
         }
+
+        router.refresh();
         return true;
       } else {
         toast.error(res.error || "No se pudo registrar asistencia.");
@@ -332,6 +372,25 @@ export function EmpleadoAsistenciaClient({
                   <>
                     <LogOut className="w-5 h-5 stroke-[2.5]" />
                     <span>Marcar Salida de Jornada</span>
+                  </>
+                )}
+              </button>
+            ) : esSeguridad ? (
+              <button
+                type="button"
+                onClick={handleBotonEntradaClick}
+                disabled={isPunching}
+                className="w-full md:min-w-[240px] h-14 px-6 rounded-2xl font-heading font-black text-sm text-white bg-gradient-to-r from-[#175E38] to-[#124b2d] hover:from-[#124b2d] hover:to-[#0e3a23] border-b-[3px] border-b-[#0e3a23] active:translate-y-0.5 transition-all shadow-[0_4px_16px_rgba(23,94,56,0.35)] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
+              >
+                {isPunching ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Registrando...</span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-5 h-5 stroke-[2.5]" />
+                    <span>Iniciar Nueva Guardia (24h)</span>
                   </>
                 )}
               </button>

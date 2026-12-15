@@ -17,7 +17,7 @@ import {
 import { RegistroAsistenciaItem } from "@/app/admin/personal/types";
 import { cerrarJornadasIncompletasEmpleado } from "./personal";
 import { calcularDistanciaMetros, formatearDistancia } from "@/lib/geo-utils";
-import { getRangosDiaVenezuela } from "@/lib/date-utils";
+import { getRangosDiaVenezuela, getRangosMesVenezuela } from "@/lib/date-utils";
 
 // Helper interno para resolver el empleado autenticado de forma estricta en el servidor
 async function getEmpleadoAutenticado() {
@@ -178,11 +178,10 @@ export async function getPortalEmpleadoData(): Promise<{ success: boolean; data?
     }
 
     const ahora = new Date();
-    const inicioHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate(), 0, 0, 0);
-    const finHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate(), 23, 59, 59, 999);
-    const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1, 0, 0, 0);
+    const { inicioDia: inicioHoy, finDia: finHoy } = getRangosDiaVenezuela(ahora);
+    const { inicioMes } = getRangosMesVenezuela();
     const esSeguridad = empleado.cargo === CargoEmpleado.SEGURIDAD;
-    const limite30Horas = new Date(ahora.getTime() - 30 * 60 * 60 * 1000);
+    const limite48Horas = new Date(ahora.getTime() - 48 * 60 * 60 * 1000);
 
     // Consulta paralela de solo lectura
     const [
@@ -195,7 +194,7 @@ export async function getPortalEmpleadoData(): Promise<{ success: boolean; data?
       ticketsMantenimiento,
       ticketsResueltosMesCount,
     ] = await Promise.all([
-      // Asistencia del día civil actual
+      // Asistencia del día civil actual en hora Venezuela
       prisma.registroAsistencia.findFirst({
         where: {
           empleadoId: empleado.id,
@@ -203,13 +202,13 @@ export async function getPortalEmpleadoData(): Promise<{ success: boolean; data?
         },
         orderBy: { horaEntrada: "desc" },
       }),
-      // Para seguridad: buscar si tiene una guardia abierta de hasta 30h atrás
+      // Para seguridad: buscar si tiene una guardia abierta de hasta 48h atrás
       esSeguridad
         ? prisma.registroAsistencia.findFirst({
             where: {
               empleadoId: empleado.id,
               horaSalida: null,
-              horaEntrada: { gte: limite30Horas },
+              horaEntrada: { gte: limite48Horas },
               estado: { in: [EstadoAsistencia.PRESENTE, EstadoAsistencia.RETARDO] },
             },
             orderBy: { horaEntrada: "desc" },
@@ -269,7 +268,7 @@ export async function getPortalEmpleadoData(): Promise<{ success: boolean; data?
     // Determinar la asistencia activa: si hay guardia de 24h abierta del día anterior, esa es la vigente
     const registroAsistenciaActivo = asistenciaGuardiaAbierta || asistenciaHoyRaw;
 
-    let esGuardia24hActiva = false;
+    const esGuardia24hActiva = esSeguridad;
     let horasEnCurso = 0;
     if (registroAsistenciaActivo) {
       const entradaMs = new Date(registroAsistenciaActivo.horaEntrada).getTime();
@@ -277,9 +276,6 @@ export async function getPortalEmpleadoData(): Promise<{ success: boolean; data?
         ? new Date(registroAsistenciaActivo.horaSalida).getTime()
         : ahora.getTime();
       horasEnCurso = Math.max(0, Math.floor((salidaMs - entradaMs) / (1000 * 60 * 60)));
-      if (esSeguridad || horasEnCurso >= 12) {
-        esGuardia24hActiva = true;
-      }
     }
 
     const compañerosSeguridad = (compañerosSeguridadRaw || []).map((c) => ({
@@ -397,6 +393,7 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
   message: string;
   esGuardia24h?: boolean;
   horasLaboradas?: number;
+  registro?: PortalEmpleadoData["asistenciaHoy"];
   error?: string;
 }> {
   try {
@@ -408,7 +405,7 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
     const payload: EntregaGuardiaInput = typeof input === "string" ? { ubicacion: input } : input || {};
     const ahora = new Date();
     const esSeguridad = empleado.cargo === CargoEmpleado.SEGURIDAD;
-    const limite30Horas = new Date(ahora.getTime() - 30 * 60 * 60 * 1000);
+    const limite48Horas = new Date(ahora.getTime() - 48 * 60 * 60 * 1000);
     const { inicioDia: inicioHoy, finDia: finHoy } = getRangosDiaVenezuela(ahora);
 
     // Cierre perezoso (Just-In-Time) de turnos olvidados anteriores de este trabajador
@@ -424,22 +421,11 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
         where: {
           empleadoId: empleado.id,
           horaSalida: null,
-          horaEntrada: esSeguridad ? { gte: limite30Horas } : { gte: inicioHoy, lte: finHoy },
+          horaEntrada: esSeguridad ? { gte: limite48Horas } : { gte: inicioHoy, lte: finHoy },
           estado: { in: [EstadoAsistencia.PRESENTE, EstadoAsistencia.RETARDO] },
         },
         orderBy: { horaEntrada: "desc" },
       });
-
-      if (!asistenciaPendienteSalida && turnosCerrados > 0) {
-        return {
-          success: true,
-          tipo: "SALIDA" as const,
-          esGuardia24h: esSeguridad,
-          message: esSeguridad
-            ? "Tu guardia anterior fue cerrada automáticamente por exceder las 30 horas continuas. Vuelve a marcar si vas a iniciar un nuevo turno."
-            : "Tu jornada anterior fue cerrada automáticamente por el sistema. Vuelve a pulsar si deseas iniciar una nueva jornada.",
-        };
-      }
 
       // 2. Si no tiene turno abierto: REGISTRAR ENTRADA
       if (!asistenciaPendienteSalida) {
@@ -450,12 +436,30 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
               fecha: { gte: inicioHoy, lte: finHoy },
               horaSalida: { not: null },
             },
+            orderBy: { horaEntrada: "desc" },
           });
           if (yaCompletadaHoy) {
             return {
               success: true,
               tipo: "YA_COMPLETADA" as const,
               message: "Ya completaste tu jornada de trabajo del día de hoy.",
+              registro: {
+                id: yaCompletadaHoy.id,
+                fecha: yaCompletadaHoy.fecha.toISOString(),
+                horaEntrada: yaCompletadaHoy.horaEntrada.toISOString(),
+                horaSalida: yaCompletadaHoy.horaSalida ? yaCompletadaHoy.horaSalida.toISOString() : null,
+                estado: yaCompletadaHoy.estado,
+                ubicacionEntrada: yaCompletadaHoy.ubicacionEntrada,
+                ubicacionSalida: yaCompletadaHoy.ubicacionSalida,
+                latitudEntrada: yaCompletadaHoy.latitudEntrada,
+                longitudEntrada: yaCompletadaHoy.longitudEntrada,
+                distanciaMetros: yaCompletadaHoy.distanciaMetros,
+                esMarcajeExterno: yaCompletadaHoy.esMarcajeExterno,
+                motivoExterno: yaCompletadaHoy.motivoExterno,
+                observaciones: yaCompletadaHoy.observaciones,
+                esGuardia24h: false,
+                horasEnCurso: 0,
+              },
             };
           }
         }
@@ -487,7 +491,7 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
             : `Marcaje Externo${distanciaTxt}: ${payload.motivoExterno}`;
         }
 
-        await tx.registroAsistencia.create({
+        const creado = await tx.registroAsistencia.create({
           data: {
             empleadoId: empleado.id,
             fecha: ahora,
@@ -506,13 +510,34 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
         const avisoDistancia = esExterno && distanciaCalculada
           ? ` (Marcaje externo a ${formatearDistancia(distanciaCalculada)})`
           : "";
+        const avisoCierrePrevio = turnosCerrados > 0
+          ? " Se cerró automáticamente tu turno anterior sin salida."
+          : "";
 
         return {
           success: true,
           tipo: "ENTRADA" as const,
+          esGuardia24h: esSeguridad,
           message: esSeguridad
-            ? `Guardia iniciada con éxito a las ${ahora.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit", timeZone: "America/Caracas" })}${avisoDistancia}.`
-            : `Entrada registrada con éxito a las ${ahora.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit", timeZone: "America/Caracas" })}${avisoDistancia}.`,
+            ? `Guardia iniciada con éxito a las ${ahora.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit", timeZone: "America/Caracas" })}${avisoDistancia}.${avisoCierrePrevio}`
+            : `Entrada registrada con éxito a las ${ahora.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit", timeZone: "America/Caracas" })}${avisoDistancia}.${avisoCierrePrevio}`,
+          registro: {
+            id: creado.id,
+            fecha: creado.fecha.toISOString(),
+            horaEntrada: creado.horaEntrada.toISOString(),
+            horaSalida: null,
+            estado: creado.estado,
+            ubicacionEntrada: creado.ubicacionEntrada,
+            ubicacionSalida: null,
+            latitudEntrada: creado.latitudEntrada,
+            longitudEntrada: creado.longitudEntrada,
+            distanciaMetros: creado.distanciaMetros,
+            esMarcajeExterno: creado.esMarcajeExterno,
+            motivoExterno: creado.motivoExterno,
+            observaciones: creado.observaciones,
+            esGuardia24h: esSeguridad,
+            horasEnCurso: 0,
+          },
         };
       }
 
@@ -520,7 +545,7 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
       const entradaMs = new Date(asistenciaPendienteSalida.horaEntrada).getTime();
       const salidaMs = ahora.getTime();
       const diffHoras = Math.max(0, Math.round((salidaMs - entradaMs) / (1000 * 60 * 60) * 10) / 10);
-      const esGuardia24h = esSeguridad || diffHoras >= 12;
+      const esGuardia24h = esSeguridad;
 
       const esSinRelevo = Boolean(
         payload.sinRelevo ||
@@ -555,9 +580,7 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
           : payload.observacionesEntrega.trim();
       }
 
-      const nombreVigilanteSaliente = `${empleado.nombre} ${empleado.apellido || ""}`.trim();
-
-      await tx.registroAsistencia.update({
+      const actualizado = await tx.registroAsistencia.update({
         where: { id: asistenciaPendienteSalida.id },
         data: {
           horaSalida: ahora,
@@ -565,53 +588,6 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
           observaciones: notaFinal || (esGuardia24h ? `Guardia finalizada (${diffHoras}h de servicio)` : null),
         },
       });
-
-      if (tieneRelevoValido) {
-        const empleadoRelevo = idRelevoValido
-          ? await tx.empleado.findFirst({
-              where: {
-                id: idRelevoValido,
-                activo: true,
-                cargo: CargoEmpleado.SEGURIDAD,
-                ...(empleado.propiedadId ? { propiedadId: empleado.propiedadId } : {}),
-              },
-              select: { id: true, nombre: true, cargo: true, propiedadId: true },
-            })
-          : (nombreRelevoValido && empleado.propiedadId
-              ? await tx.empleado.findFirst({
-                  where: {
-                    nombre: { startsWith: nombreRelevoValido.split(" ")[0] },
-                    propiedadId: empleado.propiedadId,
-                    cargo: CargoEmpleado.SEGURIDAD,
-                    activo: true,
-                  },
-                  select: { id: true, nombre: true, cargo: true, propiedadId: true },
-                })
-              : null);
-
-        if (empleadoRelevo && empleadoRelevo.id !== empleado.id) {
-          const turnoAbiertoRelevo = await tx.registroAsistencia.findFirst({
-            where: {
-              empleadoId: empleadoRelevo.id,
-              horaSalida: null,
-              horaEntrada: { gte: limite30Horas },
-            },
-          });
-
-          if (!turnoAbiertoRelevo) {
-            await tx.registroAsistencia.create({
-              data: {
-                empleadoId: empleadoRelevo.id,
-                fecha: ahora,
-                horaEntrada: ahora,
-                estado: EstadoAsistencia.PRESENTE,
-                ubicacionEntrada: nombreLugar,
-                observaciones: `Inicio de guardia automática por relevo (Recibido de ${nombreVigilanteSaliente})`,
-              },
-            });
-          }
-        }
-      }
 
       const mensajeSalida = esGuardia24h
         ? (tieneRelevoValido && nombreRelevoValido
@@ -625,6 +601,23 @@ export async function marcarEntradaSalidaEmpleadoAction(input?: string | Entrega
         esGuardia24h,
         horasLaboradas: diffHoras,
         message: mensajeSalida,
+        registro: {
+          id: actualizado.id,
+          fecha: actualizado.fecha.toISOString(),
+          horaEntrada: actualizado.horaEntrada.toISOString(),
+          horaSalida: actualizado.horaSalida ? actualizado.horaSalida.toISOString() : null,
+          estado: actualizado.estado,
+          ubicacionEntrada: actualizado.ubicacionEntrada,
+          ubicacionSalida: actualizado.ubicacionSalida,
+          latitudEntrada: actualizado.latitudEntrada,
+          longitudEntrada: actualizado.longitudEntrada,
+          distanciaMetros: actualizado.distanciaMetros,
+          esMarcajeExterno: actualizado.esMarcajeExterno,
+          motivoExterno: actualizado.motivoExterno,
+          observaciones: actualizado.observaciones,
+          esGuardia24h,
+          horasEnCurso: Math.floor(diffHoras),
+        },
       };
     });
 

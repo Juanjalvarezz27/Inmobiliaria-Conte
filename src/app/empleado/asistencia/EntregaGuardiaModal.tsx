@@ -184,7 +184,7 @@ export function EntregaGuardiaModal({
               />
             )}
             <p className="text-[11px] text-slate-400">
-              Al entregar, se cerrará tu guardia y se aperturará automáticamente la del vigilante entrante.
+              Al entregar, se cerrará tu guardia y quedará registrado el compañero que recibe el puesto. El vigilante entrante deberá marcar su propia entrada.
             </p>
           </div>
         ) : (
