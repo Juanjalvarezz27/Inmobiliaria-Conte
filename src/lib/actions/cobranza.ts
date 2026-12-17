@@ -262,14 +262,11 @@ async function sanearComprobantesYaAsentados(): Promise<number> {
   `;
 }
 
-/**
- * Sincroniza bajo demanda las cuotas del mes y actualiza estados vencidos
- */
+// Sincroniza bajo demanda las cuotas del mes y actualiza estados vencidos
 export async function sincronizarCuotasMes(mes: number, ano: number) {
   try {
     const ahora = new Date();
-    const mesActual = ahora.getUTCMonth() + 1;
-    const anoActual = ahora.getUTCFullYear();
+    const [anoActual, mesActual] = obtenerFechaHoyVenezuela().split("-").map(Number);
 
     let maxMes = mesActual + 1;
     let maxAno = anoActual;
@@ -499,6 +496,93 @@ export async function sincronizarCuotasMes(mes: number, ano: number) {
   }
 }
 
+// Verifica de forma ligera si faltan cuotas por generar o pendientes por vencer en el período
+async function periodoRequiereSincronizacion(
+  mes: number,
+  ano: number,
+  mesActualCal: number,
+  anoActualCal: number
+): Promise<boolean> {
+  let maxMes = mesActualCal + 1;
+  let maxAno = anoActualCal;
+  while (maxMes > 12) {
+    maxMes -= 12;
+    maxAno += 1;
+  }
+
+  if (ano > maxAno || (ano === maxAno && mes > maxMes)) {
+    return false;
+  }
+
+  const inicioMes = new Date(Date.UTC(ano, mes - 1, 1, 0, 0, 0, 0));
+  const finMes = new Date(Date.UTC(ano, mes, 0, 23, 59, 59, 999));
+  const esPeriodoFuturo = ano > anoActualCal || (ano === anoActualCal && mes > mesActualCal);
+
+  if (!esPeriodoFuturo) {
+    const [faltantes, pendientesVencidos] = await Promise.all([
+      prisma.$queryRaw<Array<{ faltan: number }>>`
+        SELECT COUNT(c.id)::int AS faltan
+        FROM contratos c
+        WHERE c.estado IN ('ACTIVO', 'POR_VENCER')
+          AND c."fechaFin" >= ${inicioMes}
+          AND COALESCE(c."fechaInicioCobranza", c."fechaInicio") <= ${finMes}
+          AND NOT EXISTS (
+            SELECT 1 FROM pagos p
+            WHERE p."contratoId" = c.id
+              AND p."periodoMes" = ${mes}
+              AND p."periodoAno" = ${ano}
+          )
+      `,
+      prisma.pago.count({
+        where: {
+          periodoMes: mes,
+          periodoAno: ano,
+          estado: EstadoPago.PENDIENTE,
+          fechaVencimiento: { lt: new Date() },
+        },
+      }),
+    ]);
+
+    return Number(faltantes[0]?.faltan ?? 0) > 0 || pendientesVencidos > 0;
+  }
+
+  const prevMes = mes === 1 ? 12 : mes - 1;
+  const prevAno = mes === 1 ? ano - 1 : ano;
+  const finMesPrev = new Date(Date.UTC(prevAno, prevMes, 0, 23, 59, 59, 999));
+
+  const faltantesFuturo = await prisma.$queryRaw<Array<{ faltan: number }>>`
+    SELECT COUNT(c.id)::int AS faltan
+    FROM contratos c
+    WHERE c.estado IN ('ACTIVO', 'POR_VENCER')
+      AND c."fechaFin" >= ${inicioMes}
+      AND COALESCE(c."fechaInicioCobranza", c."fechaInicio") <= ${finMes}
+      AND NOT EXISTS (
+        SELECT 1 FROM pagos p
+        WHERE p."contratoId" = c.id
+          AND p."periodoMes" = ${mes}
+          AND p."periodoAno" = ${ano}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM pagos p
+        WHERE p."contratoId" = c.id
+          AND p.estado != 'PAGADO'
+          AND (p."periodoAno" < ${ano} OR (p."periodoAno" = ${ano} AND p."periodoMes" < ${mes}))
+      )
+      AND (
+        COALESCE(c."fechaInicioCobranza", c."fechaInicio") > ${finMesPrev}
+        OR EXISTS (
+          SELECT 1 FROM pagos p
+          WHERE p."contratoId" = c.id
+            AND p."periodoMes" = ${prevMes}
+            AND p."periodoAno" = ${prevAno}
+            AND p.estado = 'PAGADO'
+        )
+      )
+  `;
+
+  return Number(faltantesFuturo[0]?.faltan ?? 0) > 0;
+}
+
 // Conteo de pagos por inmueble delegado a PostgreSQL para evitar transferir objetos por red
 async function obtenerConteoPagosPorPropiedad(mes: number, ano: number): Promise<Record<string, number>> {
   try {
@@ -576,9 +660,16 @@ export async function getPagosCobranza({
     const hoyStr = obtenerFechaHoyVenezuela();
     const [anoActualCal, mesActualCal] = hoyStr.split("-").map(Number);
 
-    // Sincronización bajo demanda forzada explícitamente
-    if (forzarSincronizacion && !modoMorososHistoricos) {
-      await sincronizarCuotasMes(mes, ano);
+    // Sincronización automática si fue forzada o si faltan cuotas/vencimientos en el período consultado
+    if (!modoMorososHistoricos && estado !== "MOROSOS_HISTORICOS" && estado !== "POR_CONFIRMAR") {
+      if (forzarSincronizacion) {
+        await sincronizarCuotasMes(mes, ano);
+      } else {
+        const requiereSync = await periodoRequiereSincronizacion(mes, ano, mesActualCal, anoActualCal);
+        if (requiereSync) {
+          await sincronizarCuotasMes(mes, ano);
+        }
+      }
     }
 
     // Condición de morosidad histórica respecto al mes actual calendario
@@ -716,54 +807,6 @@ export async function getPagosCobranza({
           )
       `,
     ]);
-
-    // Fallback reactivo: si no se forzó sincronización y el mes no tenía cuotas generadas, sincronizar al vuelo
-    if (!forzarSincronizacion && agregadosPorEstado.length === 0) {
-      const sync = await sincronizarCuotasMes(mes, ano);
-      if (sync.success && sync.generados && sync.generados > 0) {
-        [
-          totalRegistros,
-          registros,
-          agregadosPorEstado,
-          agregadosPorPropiedad,
-          cantidadPorConfirmarMes,
-          cantidadPorConfirmarGlobal,
-        ] = await Promise.all([
-          prisma.pago.count({ where }),
-          prisma.pago.findMany({
-            where,
-            select: PAGO_LIST_SELECT,
-            orderBy: [
-              { estado: "asc" },
-              { fechaVencimiento: "asc" },
-            ],
-            skip,
-            take: PAGE_SIZE,
-          }),
-          prisma.pago.groupBy({
-            by: ["estado"],
-            where: whereMesGlobal,
-            _sum: { montoEsperado: true, montoPagado: true },
-            _count: { id: true },
-          }),
-          obtenerConteoPagosPorPropiedad(mes, ano),
-          prisma.pago.count({
-            where: {
-              periodoMes: mes,
-              periodoAno: ano,
-              estado: { not: EstadoPago.PAGADO },
-              comprobanteUrl: { not: null },
-            },
-          }),
-          prisma.pago.count({
-            where: {
-              estado: { not: EstadoPago.PAGADO },
-              comprobanteUrl: { not: null },
-            },
-          }),
-        ]);
-      }
-    }
 
     // Saneamiento automático de comprobantes parciales ya asentados en el Libro Mayor
     if (cantidadPorConfirmarGlobal > 0) {
@@ -1072,12 +1115,10 @@ export async function registrarPago(input: RegistrarPagoInput) {
         );
       }
 
-      // 0b. Regla de Tope de Calendario (Fase 24): Solo permitir liquidar hasta mesActual + 1 del calendario
-      const ahoraUTC = new Date();
-      const mesActualUtc = ahoraUTC.getUTCMonth() + 1;
-      const anoActualUtc = ahoraUTC.getUTCFullYear();
-      let maxMesAdelanto = mesActualUtc + 1;
-      let maxAnoAdelanto = anoActualUtc;
+      // 0b. Regla de Tope de Calendario (Fase 24): Solo permitir liquidar hasta mesActual + 1 en hora Venezuela
+      const [anoActualCalPago, mesActualCalPago] = obtenerFechaHoyVenezuela().split("-").map(Number);
+      let maxMesAdelanto = mesActualCalPago + 1;
+      let maxAnoAdelanto = anoActualCalPago;
       while (maxMesAdelanto > 12) {
         maxMesAdelanto -= 12;
         maxAnoAdelanto += 1;

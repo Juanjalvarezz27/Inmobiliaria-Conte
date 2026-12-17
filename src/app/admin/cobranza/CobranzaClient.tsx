@@ -31,7 +31,6 @@ import {
   registrarPago,
   anularPago,
   eliminarTransaccionPago,
-  sincronizarCuotasMes,
   getPagoDetalle,
   getMorososHistoricosAction,
   type RegistrarPagoInput,
@@ -312,9 +311,9 @@ export function CobranzaClient({
     recargarCobranzas(nuevoMes, nuevoAno, 1);
   };
 
-  // Refrescar listado bajo demanda
+  // Refrescar listado bajo demanda forzando sincronización de cuotas y vencimientos
   const handleRefrescar = () => {
-    recargarCobranzas(mes, ano, pagina, propiedadId, estadoFiltro, busqueda, false);
+    recargarCobranzas(mes, ano, pagina, propiedadId, estadoFiltro, busqueda, true);
     toast.success("Listado de cobranzas actualizado.");
   };
 
