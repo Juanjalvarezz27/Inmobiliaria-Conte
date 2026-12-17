@@ -716,19 +716,21 @@ export async function getPagosCobranza({
       });
     }
 
-    // Búsqueda textual
+    // Búsqueda textual por términos (soporta nombre + apellido juntos)
     if (busqueda && busqueda.trim().length > 0) {
-      const q = busqueda.trim();
-      whereAnd.push({
-        OR: [
-          { contrato: { inquilino: { nombre: { contains: q, mode: "insensitive" } } } },
-          { contrato: { inquilino: { apellido: { contains: q, mode: "insensitive" } } } },
-          { contrato: { inquilino: { documentoIdentidad: { contains: q, mode: "insensitive" } } } },
-          { contrato: { unidad: { codigo: { contains: q, mode: "insensitive" } } } },
-          { contrato: { codigo: { contains: q, mode: "insensitive" } } },
-          { referencia: { contains: q, mode: "insensitive" } },
-        ],
-      });
+      const terminos = busqueda.trim().split(/\s+/).filter(Boolean);
+      for (const q of terminos) {
+        whereAnd.push({
+          OR: [
+            { contrato: { inquilino: { nombre: { contains: q, mode: "insensitive" } } } },
+            { contrato: { inquilino: { apellido: { contains: q, mode: "insensitive" } } } },
+            { contrato: { inquilino: { documentoIdentidad: { contains: q, mode: "insensitive" } } } },
+            { contrato: { unidad: { codigo: { contains: q, mode: "insensitive" } } } },
+            { contrato: { codigo: { contains: q, mode: "insensitive" } } },
+            { referencia: { contains: q, mode: "insensitive" } },
+          ],
+        });
+      }
     }
 
     const where: Prisma.PagoWhereInput = { AND: whereAnd };
