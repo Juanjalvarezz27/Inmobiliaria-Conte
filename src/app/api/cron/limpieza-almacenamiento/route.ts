@@ -1,18 +1,27 @@
+import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { limpiarArchivosHuerfanosUploadThing, purgarArchivosTransitorios } from "@/lib/storage-cleanup";
 
 export const dynamic = "force-dynamic";
 
-// Ejecuta purga de registros transitorios y conciliación de archivos huérfanos en UploadThing
+// Ejecuta primero la purga transitoria y luego la conciliación de huérfanos en secuencia
 async function ejecutarLimpiezaCompleta(dias: number, dryRun: boolean) {
-  const [transitorios, huerfanos] = await Promise.all([
-    purgarArchivosTransitorios({ diasAntiguedad: dias, dryRun }),
-    limpiarArchivosHuerfanosUploadThing({ dryRun, minAntiguedadHoras: 24 }),
-  ]);
+  const transitorios = await purgarArchivosTransitorios({ diasAntiguedad: dias, dryRun });
+  const huerfanos = await limpiarArchivosHuerfanosUploadThing({ dryRun, minAntiguedadHoras: 24 });
 
   const tieneErrores = transitorios.errores.length > 0 || huerfanos.errores.length > 0;
   return { payload: { ...transitorios, huerfanos }, tieneErrores };
+}
+
+// Comparación en tiempo constante para evitar ataques de temporización sobre CRON_SECRET
+function esTokenValido(authHeader: string | null, cronSecret: string | undefined): boolean {
+  if (!authHeader || !cronSecret) return false;
+  const esperado = `Bearer ${cronSecret}`;
+  const a = Buffer.from(authHeader);
+  const b = Buffer.from(esperado);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
 }
 
 // Función para validar autorización por CRON_SECRET o sesión de Administrador
@@ -21,7 +30,7 @@ async function validarAutorizacion(req: NextRequest): Promise<{ ok: boolean; sta
   const cronSecret = process.env.CRON_SECRET;
 
   // Validación mediante token Bearer (para invocaciones de cron jobs automatizados)
-  if (cronSecret && authHeader === `Bearer ${cronSecret}`) {
+  if (esTokenValido(authHeader, cronSecret)) {
     return { ok: true, status: 200 };
   }
 

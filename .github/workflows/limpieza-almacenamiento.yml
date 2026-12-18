@@ -12,22 +12,39 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Invocar endpoint seguro de limpieza
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          if [ -z "${{ secrets.APP_URL }}" ]; then
+          # Normaliza espacios, saltos de línea y barra final en APP_URL
+          CLEAN_URL=$(printf '%s' "$APP_URL" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s:/*$::')
+
+          if [ -z "$CLEAN_URL" ]; then
             echo "Aviso: La variable secreta APP_URL aún no está configurada (sistema en fase de desarrollo / pre-despliegue)."
             echo "Omitiendo ejecución sin fallar. Se activará automáticamente cuando agregues APP_URL tras el despliegue."
             exit 0
           fi
 
+          if [[ "$CLEAN_URL" != https://* ]]; then
+            echo "Error: APP_URL debe comenzar con https:// para proteger el envío de CRON_SECRET."
+            exit 1
+          fi
+
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Error: La variable secreta CRON_SECRET no está configurada."
+            exit 1
+          fi
+
           echo "Iniciando solicitud de depuración de almacenamiento..."
-          HTTP_STATUS=$(curl -s -o respuesta.json -w "%{http_code}" -X POST "${{ secrets.APP_URL }}/api/cron/limpieza-almacenamiento" \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+          HTTP_STATUS=$(curl -sS --max-time 60 -o respuesta.json -w "%{http_code}" -X POST "${CLEAN_URL}/api/cron/limpieza-almacenamiento" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
             -H "Content-Type: application/json" \
             -d '{"dias": 90, "dryRun": false}')
 
           echo "Código HTTP recibido: $HTTP_STATUS"
           echo "Respuesta del servidor:"
           cat respuesta.json
+          echo ""
 
           if [ "$HTTP_STATUS" -ne 200 ]; then
             echo "Error: La depuración de almacenamiento no completó con éxito (HTTP $HTTP_STATUS)"
